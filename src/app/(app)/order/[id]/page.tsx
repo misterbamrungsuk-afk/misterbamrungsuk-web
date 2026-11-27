@@ -9,7 +9,7 @@ import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { LiveTrack } from "@/components/live-track";
 import { CallButton } from "@/components/call/call-button";
-import { ExtendSheet, PendingChange, Sheet, type CI } from "./_extend";
+import { ExtendSheet, OutSheet, PendingChange, Sheet, type CI } from "./_extend";
 
 const GOLD = "#e8c472";
 const LN = "rgba(243,234,217,0.07)";
@@ -50,7 +50,7 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
   const { id } = use(params);
   const [b, setB] = useState<B | null>(null);
   const [err, setErr] = useState("");
-  const [sheet, setSheet] = useState<null | "more" | "cancel" | "noshow" | "reschedule" | "extend">(null);
+  const [sheet, setSheet] = useState<null | "more" | "cancel" | "noshow" | "reschedule" | "extend" | "out">(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -127,6 +127,7 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
   if (chatOpen) acts.push({ key: "chat", label: `แชทกับ${b.pt.nick}`, href: `/chat/${b.id}`, tone: "gold" });
   if (canSession) acts.push({ key: "session", label: "หน้าระหว่างนัด (เวลา · SOS)", href: `/order/${b.id}/session` });
   if (ch?.can_extend != null) acts.push({ key: "extend", label: ch.can_extend ? `ต่อเวลา · ${ch.can_extend}` : `ต่อเวลา +1 ชม. (${baht(ch.hourly_satang)})`, on: () => { setChErr(null); setSheet("extend"); } });
+  if (ch?.cafe && ch.cafe.can_out != null) acts.push({ key: "out", label: ch.cafe.can_out ? `ออกนอกร้าน · ${ch.cafe.can_out}` : `ขอพาเพื่อนออกนอกร้าน (+${baht(ch.cafe.out_rate_satang)}/ชม.)`, on: () => { setChErr(null); setSheet("out"); } });
   if (canDispute) acts.push({ key: "dispute", label: "มีปัญหา? แจ้งเรา", href: `/order/${b.id}/dispute` });
   if (ch?.can_reschedule != null) acts.push({ key: "reschedule", label: ch.can_reschedule ? `เปลี่ยนเวลา · ${ch.can_reschedule}` : "ขอเปลี่ยนเวลานัด", on: () => { setChErr(null); setNewAt(bkkLocal(b.starts_at)); setSheet("reschedule"); } });
   if (canCancel) acts.push({ key: "cancel", label: b.status === "requested" ? "ยกเลิกคำขอ" : "ยกเลิกนัด", on: () => setSheet("cancel"), tone: "red" });
@@ -225,6 +226,7 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
         </Sheet>
       )}
 
+      {sheet === "out" && ch?.cafe && <OutSheet id={b.id} ch={ch} onClose={close} onDone={(m) => { setSheet(null); setMsg(m); load(); }} />}
       {sheet === "extend" && ch && <ExtendSheet id={b.id} ch={ch} onClose={close} onDone={(m) => { setSheet(null); setMsg(m); load(); }} />}
 
       {sheet === "noshow" && ns && (

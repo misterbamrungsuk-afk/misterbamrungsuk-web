@@ -38,9 +38,11 @@ const summary = (b: Booking, t: Track) => {
 };
 
 /** Part-Time ส่งตำแหน่ง (ครั้งแรก = เริ่มเดินทาง → แจ้งลูกค้า) · คืนระยะถึงจุดนัดให้ Part-Time */
+/** งานคาเฟ่ที่ออกนอกร้านแล้ว: แชร์ตำแหน่งต่อระหว่างนัด (ทีมงานเห็นที่หน้า Matcha Café) */
+export const outsideCafe = (b: Booking) => b.status === "checked_in" && !!b.place?.cafe?.out_active;
 export async function pushTrack(b: Booking, p: { lat?: unknown; lng?: unknown; accuracy?: unknown }) {
-  if (b.status !== "accepted") throw new TrackError(b.status === "checked_in" ? "ถึงจุดนัดแล้ว · หยุดแชร์ตำแหน่ง" : "นัดนี้ไม่ได้อยู่ระหว่างรอพบ");
-  if (Date.parse(b.starts_at) - Date.now() > START_BEFORE_MS) throw new TrackError("เริ่มเดินทางได้ก่อนเวลานัด 2 ชม.");
+  if (b.status !== "accepted" && !outsideCafe(b)) throw new TrackError(b.status === "checked_in" ? "ถึงจุดนัดแล้ว · หยุดแชร์ตำแหน่ง" : "นัดนี้ไม่ได้อยู่ระหว่างรอพบ");
+  if (b.status === "accepted" && Date.parse(b.starts_at) - Date.now() > START_BEFORE_MS) throw new TrackError("เริ่มเดินทางได้ก่อนเวลานัด 2 ชม.");
   const pos = { lat: Number(p.lat), lng: Number(p.lng) };
   if (!inThailand(pos)) throw new TrackError("ตำแหน่งไม่ถูกต้อง");
   const acc = Number(p.accuracy);
@@ -49,7 +51,7 @@ export async function pushTrack(b: Booking, p: { lat?: unknown; lng?: unknown; a
   const t: Track = { booking_id: b.id, lat: Math.round(pos.lat * 1e5) / 1e5, lng: Math.round(pos.lng * 1e5) / 1e5, accuracy: Number.isFinite(acc) ? Math.round(acc) : null, at: new Date().toISOString(), started_at: cur?.started_at ?? new Date().toISOString() };
   if (isDemo) demo.set(b.id, t);
   else { const { error } = await db().from("booking_tracks").upsert(t, { onConflict: "booking_id" }); if (error) throw error; }
-  if (!cur) {
+  if (!cur && b.status === "accepted") {
     await addEvent(b.id, "on_the_way", `parttime:${b.parttime_id}`);
     await notify({ user_type: "customer", user_id: b.customer_id, kind: "on_the_way", title: `${b.parttime_nick ?? "เพื่อน"}กำลังเดินทางมาหาคุณ`, body: `${b.code} · ดูตำแหน่งและเวลาถึงได้ในหน้านัด`, url: `/order/${b.id}` }).catch(() => {});
   }
@@ -59,10 +61,11 @@ export async function pushTrack(b: Booking, p: { lat?: unknown; lng?: unknown; a
 /** ลูกค้าดูตำแหน่ง Part-Time — เฉพาะนัดที่รับแล้วและ Part-Time กดเริ่มเดินทาง · สถานะอื่น = ลบตำแหน่งทิ้ง */
 export async function trackForCustomer(b: Booking) {
   const t = await read(b.id).catch(() => null);
+  if (outsideCafe(b)) return { state: "arrived", track: null, dest: dest(b) } as const;
   if (b.status !== "accepted") { if (t) await clearTrack(b.id).catch(() => {}); return { state: b.status === "checked_in" ? "arrived" : "off", track: null, dest: dest(b) } as const; }
   return { state: t ? "moving" : "waiting", track: t ? summary(b, t) : null, dest: dest(b) } as const;
 }
 export async function trackForParttime(b: Booking) {
   const t = await read(b.id).catch(() => null);
-  return t && b.status === "accepted" ? summary(b, t) : null;
+  return t && (b.status === "accepted" || outsideCafe(b)) ? summary(b, t) : null;
 }

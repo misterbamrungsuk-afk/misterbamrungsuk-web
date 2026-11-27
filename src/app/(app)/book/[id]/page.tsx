@@ -4,7 +4,9 @@ import { personById } from "@/lib/home/people";
 import { extraOf, type Applicant } from "@/lib/join/store";
 import { listForParttime, priceFor } from "@/lib/bookings";
 import { bookableSpas } from "@/lib/market/partners";
-import { BookFlow, type Avail } from "./flow";
+import { BookFlow, type Avail, type CafeOpt } from "./flow";
+import { bookableVenues, getCafe, seatMap } from "@/lib/cafe";
+import { roundStarts } from "@/lib/cafe/shared";
 import { currentCustomer } from "@/lib/customer/auth";
 import { getProfile } from "@/lib/customer/profile";
 
@@ -50,8 +52,15 @@ export default async function BookPage({ params, searchParams }: { params: Promi
   const busy = theirs.filter((b) => ["requested", "accepted", "checked_in"].includes(b.status) && Date.parse(b.starts_at) > Date.now() - 24 * 3600_000).map((b) => ({ s: Date.parse(b.starts_at), h: b.hours }));
   // สปาทุกประเภทที่เปิดแสดง + บริการให้เลือก (ราคาบริการ = ค่าห้อง) · โลโก้/ปก/ย่านของร้านจริง
   const spas = await bookableSpas(true).catch(() => []);
+  // Matcha Café (เปิดสวิตช์ที่ /admin/cafe แล้วเท่านั้น) — สาขา + ที่นั่งเหลือของแต่ละรอบ 14 วันข้างหน้า
+  const cs = await getCafe().catch(() => null);
+  const venues = cs ? await bookableVenues(cs).catch(() => []) : [];
+  const cafe: CafeOpt | null = cs && venues.length ? {
+    roundHours: cs.roundHours === 5 ? 5 : 3, price3h: cs.price3h, rounds: roundStarts(cs),
+    venues: await Promise.all(venues.map(async (v) => ({ id: v.id, name: v.name, area: v.area, address: v.address, seats: v.seats, left: await seatMap(v).catch(() => ({})) }))),
+  } : null;
   const me = await currentCustomer().catch(() => null);
   const prof = me ? await getProfile(me.sub, me.email).catch(() => null) : null;
   if (prof?.blocked.includes(id)) return <div className="text-center" style={{ padding: "80px 24px" }}><p className="text-[#d9c9b4]">คุณบล็อกเพื่อนคนนี้ไว้ · ยกเลิกบล็อกได้ที่ บัญชี › ผู้ใช้ที่บล็อก</p><Link href="/profile/blocked" className="text-[#e8c472]">จัดการผู้ใช้ที่บล็อก</Link></div>;
-  return <BookFlow p={{ id, nick: person.nick, img: person.img, pos: mainPos(live) ?? null, area: person.area, rating: person.rating }} price={{ 3: p3, 5: p5 }} avail={availOf(live)} busy={busy} spas={spas} initialSpa={typeof spaPick === "string" ? spaPick.slice(0, 64) : undefined} saved={prof?.addresses ?? []} />;
+  return <BookFlow p={{ id, nick: person.nick, img: person.img, pos: mainPos(live) ?? null, area: person.area, rating: person.rating }} price={{ 3: p3, 5: p5 }} avail={availOf(live)} busy={busy} spas={spas} initialSpa={typeof spaPick === "string" ? spaPick.slice(0, 64) : undefined} saved={prof?.addresses ?? []} cafe={cafe} />;
 }

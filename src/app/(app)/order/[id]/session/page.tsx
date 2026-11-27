@@ -6,7 +6,7 @@
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ExtendSheet, PendingChange, baht, type CI } from "../_extend";
+import { ExtendSheet, OutSheet, PendingChange, baht, type CI } from "../_extend";
 
 const GOLD = "#e8c472";
 const LN = "rgba(243,234,217,0.07)";
@@ -20,6 +20,7 @@ export default function SessionPage({ params }: { params: Promise<{ id: string }
   const [now, setNow] = useState(Date.now());
   const [ch, setCh] = useState<CI>(null);
   const [ext, setExt] = useState(false);
+  const [out, setOut] = useState(false);
   const [msg, setMsg] = useState("");
   const load = useCallback(() => fetch(`/api/bookings/${id}`, { cache: "no-store" }).then((r) => r.json()).then((d) => { if (d?.ok) { setB(d.booking); setCh(d.change ?? null); } else router.replace(`/order/${id}`); }).catch(() => {}), [id, router]);
   useEffect(() => { load(); const t = setInterval(load, 30_000); const c = setInterval(() => setNow(Date.now()), 1000); return () => { clearInterval(t); clearInterval(c); }; }, [load]);
@@ -58,6 +59,14 @@ export default function SessionPage({ params }: { params: Promise<{ id: string }
       </div>
       {/* ต่อเวลา +1 ชม. (ระหว่างนัด หลังเพื่อนถึงจุดนัด) — แตะแล้วเปิดแผ่นยืนยัน · กดไม่ได้ = บอกเหตุผล */}
       {msg && <p role="status" className="m-0 rounded-xl text-[13px]" style={{ margin: "14px 16px 0", padding: "10px 14px", background: "rgba(232,196,114,0.14)", color: GOLD }}>{msg}</p>}
+      {/* Matcha Café: ขอพาเพื่อนออกนอกร้าน (เพื่อนยินยอมก่อนจึงตัดเงิน) */}
+      {ch?.pending?.kind === "cafe_out" ? <div style={{ margin: "14px 16px 0" }}><PendingChange id={id} c={ch.pending} startsAt={b.starts_at} onDone={(m) => { setMsg(m); load(); }} /></div>
+        : ch?.cafe && ch.cafe.can_out != null && (
+        <button type="button" data-cafe-out onClick={() => setOut(true)} className="flex items-center justify-between gap-3 rounded-2xl text-left" style={{ margin: "14px 16px 0", width: "calc(100% - 32px)", padding: "12px 14px", border: `1px solid ${ch.cafe.can_out ? LN : "rgba(232,196,114,0.55)"}`, background: "#211a18" }}>
+          <span className="flex flex-col"><b className="font-semibold text-[15px]" style={{ color: ch.cafe.can_out ? "#d9c9b4" : GOLD }}>{ch.cafe.out_active ? `อยู่นอกร้าน ${ch.cafe.out_hours} ชม.` : "ขอพาเพื่อนออกนอกร้าน"}</b><span className="text-[12.5px] font-light text-[#d9c9b4]">{ch.cafe.can_out || `+${baht(ch.cafe.out_rate_satang)} / ชม. · ตัดเงินเมื่อเพื่อนยินยอม`}</span></span>
+          <span aria-hidden="true" className="text-[#d9c9b4]">›</span>
+        </button>
+      )}
       {ch?.pending?.kind === "extend" ? <div style={{ margin: "14px 16px 0" }}><PendingChange id={id} c={ch.pending} startsAt={b.starts_at} onDone={(m) => { setMsg(m); load(); }} /></div>
         : ch?.can_extend != null && (
         <button type="button" onClick={() => setExt(true)} className="flex items-center justify-between gap-3 rounded-2xl text-left" style={{ margin: "14px 16px 0", width: "calc(100% - 32px)", padding: "12px 14px", border: `1px solid ${ch.can_extend ? LN : "rgba(232,196,114,0.55)"}`, background: "#211a18" }}>
@@ -80,6 +89,7 @@ export default function SessionPage({ params }: { params: Promise<{ id: string }
         </>}
         <p className="m-0 text-center text-[12px] font-light text-[#d9c9b4]">มีเหตุฉุกเฉินกด SOS · ทีมงานได้รับแจ้งพร้อมตำแหน่งที่คุณส่งทันที</p>
       </div>
+      {out && ch?.cafe && <OutSheet id={id} ch={ch} onClose={() => setOut(false)} onDone={(m) => { setOut(false); setMsg(m); load(); }} />}
       {ext && ch && <ExtendSheet id={id} ch={ch} onClose={() => setExt(false)} onDone={(m) => { setExt(false); setMsg(m); load(); }} />}
     </div>
   );

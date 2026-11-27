@@ -7,6 +7,7 @@ import { BookingError, createBooking, listForCustomer, ptPublic, type Place, typ
 import { getLiveApplicants, publicId } from "@/lib/home/live";
 import { chatListState } from "@/lib/bookings/chat-manage";
 import { spaServiceFor } from "@/lib/market/partners";
+import { CafeError, prepareCafeBooking } from "@/lib/cafe";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,7 +48,7 @@ export async function POST(req: Request) {
     if (!hit.ok) return NextResponse.json({ ok: false, error: "เลือกบริการ / ห้องของสปาก่อน" }, { status: 400 });
     spa = { id: hit.spa.id, name: hit.spa.name, service: hit.service ? { id: hit.service.id, name: hit.service.name } : null };
     roomFee = hit.service?.price ?? 0;
-  } else if (!detail) return NextResponse.json({ ok: false, error: "กรอกจุดนัดพบ / ที่อยู่" }, { status: 400 });
+  } else if (!detail && !(type === "cafe" && p.cafe_id)) return NextResponse.json({ ok: false, error: "กรอกจุดนัดพบ / ที่อยู่" }, { status: 400 });
   // หมุดจุดนัด (ลูกค้าปักบนแผนที่) — ใช้คิดระยะ/เวลาถึงตอนเพื่อนเดินทาง และให้เพื่อนเปิดนำทาง
   const pin = { lat: Math.round(Number(p.lat) * 1e5) / 1e5, lng: Math.round(Number(p.lng) * 1e5) / 1e5 };
   // บริการที่เลือกเก็บใน place (jsonb) → พอร์ทัลสปาเห็นว่าลูกค้าจองอะไร
@@ -57,9 +58,18 @@ export async function POST(req: Request) {
   if (prof?.blocked.includes(String(b.pid ?? ""))) return NextResponse.json({ ok: false, error: "คุณบล็อกเพื่อนคนนี้ไว้ · ยกเลิกบล็อกได้ที่ บัญชี › ผู้ใช้ที่บล็อก" }, { status: 403 });
   // ไม่แปลงค่าเอง — createBooking ปฏิเสธที่ไม่ใช่ 3/5 ชม. (กันจ่ายราคา 3 ชม. แต่คิดว่าได้ 4 ชม.)
   const hours = Number(b.hours) as 3 | 5;
+  // Matcha Café: ราคาตามรอบ (กลางวัน/กลางคืน) · ตรวจที่นั่งของรอบ · ที่ตั้งร้านเป็นจุดนัด
+  let cafe: Awaited<ReturnType<typeof prepareCafeBooking>> | null = null;
+  if (type === "cafe" && p.cafe_id) {
+    try { cafe = await prepareCafeBooking(String(p.cafe_id).slice(0, 40), String(b.starts_at ?? ""), hours); }
+    catch (e) {
+      if (e instanceof CafeError) return NextResponse.json({ ok: false, error: e.message, code: e.code }, { status: 400 });
+      throw e;
+    }
+  }
   try {
-    const row = await createBooking({ sub: me.sub, email: me.email, name: prof?.name || undefined }, { pid: String(b.pid ?? ""), hours, starts_at: String(b.starts_at ?? ""), place, note: String(b.note ?? "") },
-      async (pid) => (await getLiveApplicants()).find((a) => publicId(a.mb_code) === pid) ?? null, roomFee);
+    const row = await createBooking({ sub: me.sub, email: me.email, name: prof?.name || undefined }, { pid: String(b.pid ?? ""), hours, starts_at: String(b.starts_at ?? ""), place: cafe?.place ?? place, note: String(b.note ?? "") },
+      async (pid) => (await getLiveApplicants()).find((a) => publicId(a.mb_code) === pid) ?? null, cafe ? 0 : roomFee, cafe ? { price: cafe.price } : {});
     return NextResponse.json({ ok: true, id: row.id, code: row.code });
   } catch (e) {
     if (e instanceof BookingError) return NextResponse.json({ ok: false, error: e.message, code: e.code, ...e.data }, { status: e.code === "funds" ? 402 : 400 });

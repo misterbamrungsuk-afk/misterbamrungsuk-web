@@ -9,7 +9,10 @@ import { BookingError, addEvent, getBooking, getById, isDemo, listForParttime, m
 // · เปลี่ยนเวลา (reschedule): ลูกค้าขอเวลาใหม่ของนัดที่ยืนยันแล้วและยังไม่เริ่ม → เพื่อนรับ = เวลานัดเปลี่ยน / ไม่รับหรือหมดเวลา = นัดเดิม · ไม่มีเงินเปลี่ยน · 1 ครั้งต่อการจอง
 // · ต่อเวลา (extend): ระหว่างนัด (เช็กอินแล้ว) ลูกค้าขอ +1 ชม. → เพื่อนรับ = ตัดค่าชั่วโมงจากกระเป๋าลูกค้าเข้า escrow (idem) + เพิ่มค่าบริการ/ยอดรวมของนัด
 //   ตอนจบงาน split() แบ่งจากค่าบริการใหม่ → เพื่อนได้ส่วนแบ่งของชั่วโมงที่ต่อตามปกติ
-export type ChangeKind = "reschedule" | "extend";
+// · ออกนอกร้าน (cafe_out · เฉพาะงาน Matcha Café): ลูกค้าขอพาเพื่อนออกนอกร้าน N ชม. → เพื่อนยินยอม = ตัดค่าออกนอกร้านเข้า escrow
+//   + นับเป็นยอดนอกร้าน (ร้านไม่ได้ส่วนแบ่งส่วนนี้) · ชั่วโมงที่ต่อหลังออกนอกร้านคิดเรทนอกร้าน · ต้องรัน supabase/booking/0015_cafe_out.sql
+export type ChangeKind = "reschedule" | "extend" | "cafe_out";
+const KIND_TXT: Record<ChangeKind, string> = { reschedule: "เปลี่ยนเวลา", extend: "ต่อเวลา", cafe_out: "ออกนอกร้าน" };
 /** cancelled = ลูกค้ายกเลิกคำขอเอง (0013 เพิ่มในเงื่อนไขตาราง · ยังไม่รัน = เก็บเป็น declined + decided_by ลูกค้า แล้วแปลงตอนอ่าน) */
 export type ChangeStatus = "pending" | "accepted" | "declined" | "expired" | "failed" | "cancelled";
 export type Change = {
@@ -38,6 +41,7 @@ async function insertChange(row: Omit<Change, "id" | "created_at" | "decided_at"
   }
   const { data, error } = await db().from("booking_changes").insert(full).select().single();
   if (error?.code === "23505") throw new BookingError("มีคำขอที่รอเพื่อนตอบอยู่แล้ว", "pending"); // booking_changes_one_pending
+  if (error?.code === "23514" && row.kind === "cafe_out") throw new BookingError("ระบบออกนอกร้านยังไม่เปิดใช้งาน · ติดต่อทีมงานทาง LINE", "not_ready"); // ยังไม่รัน 0015_cafe_out.sql
   if (error) { if (notReady(error)) throw new BookingError(READY_MSG, "not_ready"); throw error; }
   return data as Change;
 }
@@ -68,7 +72,7 @@ export async function listChanges(bookingIds: string[]): Promise<Change[]> {
     const b = await getBooking(c.booking_id).catch(() => null);
     if (!b) continue;
     await addEvent(b.id, `${c.kind}_expired`, "system", { change: c.id }).catch(() => {});
-    await notify({ user_type: "customer", user_id: b.customer_id, kind: `booking_${c.kind}`, title: c.kind === "reschedule" ? `คำขอเปลี่ยนเวลา ${b.code} หมดเวลา` : `คำขอต่อเวลา ${b.code} หมดเวลา`, body: c.kind === "reschedule" ? `เพื่อนไม่ได้ตอบ · นัดยังเป็นเวลาเดิม ${when(b.starts_at)}` : "เพื่อนไม่ได้ตอบ · ไม่มีการตัดเงิน", url: `/order/${b.id}` }).catch(() => {});
+    await notify({ user_type: "customer", user_id: b.customer_id, kind: `booking_${c.kind}`, title: `คำขอ${KIND_TXT[c.kind]} ${b.code} หมดเวลา`, body: c.kind === "reschedule" ? `เพื่อนไม่ได้ตอบ · นัดยังเป็นเวลาเดิม ${when(b.starts_at)}` : "เพื่อนไม่ได้ตอบ · ไม่มีการตัดเงิน", url: `/order/${b.id}` }).catch(() => {});
   }
   return rows;
 }
@@ -99,12 +103,27 @@ export async function changeInfo(b: Booking) {
     : used ? "เปลี่ยนเวลาได้ 1 ครั้งต่อการจอง"
     : left < rules.rescheduleMinHours * 3600_000 ? `เปลี่ยนเวลาได้ก่อนเวลานัดอย่างน้อย ${rules.rescheduleMinHours} ชม.`
     : pending ? "มีคำขอที่รอเพื่อนตอบอยู่" : "";
+  // งานคาเฟ่: ค่าต่อเวลาตามช่วงของชั่วโมงที่ต่อ (ในร้าน/นอกร้าน · กลางวัน/กลางคืน) · ร้านปิดช่วงนั้น = ต่อไม่ได้
+  const cafe = b.place?.cafe ?? null;
+  const endMs = Date.parse(b.starts_at) + (b.hours + ext.hours) * 3600_000;
+  const cafeRate = cafe ? await import("@/lib/cafe").then((m) => m.cafeExtendRate(b, endMs)).catch(() => null) : null;
   const extend = b.status !== "checked_in" ? null
     : b.pt_done_at ? "เพื่อนแจ้งจบงานแล้ว"
     : ext.hours >= rules.extendMaxHours ? `ต่อเวลาได้รวมไม่เกิน ${rules.extendMaxHours} ชม.`
+    : cafe && !cafeRate ? "คาเฟ่ปิดหลังจากนี้ · ต่อเวลาไม่ได้"
+    : pending ? "มีคำขอที่รอเพื่อนตอบอยู่" : "";
+  // ออกนอกร้าน (งานคาเฟ่ · ระหว่างนัด · ขอได้ครั้งเดียว) — จำนวนชั่วโมงที่ขอได้ = ชั่วโมงที่เหลือของนัด
+  const leftH = Math.max(0, Math.ceil((endMs - Date.now()) / 3600_000));
+  const outRate = cafe ? await import("@/lib/cafe").then((m) => m.cafeOutRate()).catch(() => null) : null;
+  const out = !cafe || b.status !== "checked_in" ? null
+    : b.pt_done_at ? "เพื่อนแจ้งจบงานแล้ว"
+    : cafe.out_active ? `ออกนอกร้านแล้ว ${cafe.out_hours} ชม.`
+    : !outRate ? "คาเฟ่ปิดช่วงนี้"
+    : leftH < 1 ? "เหลือเวลานัดไม่ถึง 1 ชม. · ต่อเวลาก่อน"
     : pending ? "มีคำขอที่รอเพื่อนตอบอยู่" : "";
   return {
-    changes: rows.slice(0, 10), pending, extra_hours: ext.hours, hourly_satang: hourlyOf(b, rows),
+    changes: rows.slice(0, 10), pending, extra_hours: ext.hours, hourly_satang: cafe ? cafeRate?.satang ?? 0 : hourlyOf(b, rows),
+    ...(cafe ? { cafe: { can_out: out, out_rate_satang: outRate?.satang ?? 0, out_max_hours: leftH, out_hours: cafe.out_hours, out_active: cafe.out_active, shift: cafe.shift, extend_out: !!cafeRate?.out } } : {}),
     // "" = กดได้ · ข้อความ = เหตุผลที่กดไม่ได้ · null = ไม่แสดงปุ่ม
     can_reschedule: reschedule, can_extend: extend, rules: { rescheduleMinHours: rules.rescheduleMinHours, rescheduleWaitHours: rules.rescheduleWaitHours, extendMaxHours: rules.extendMaxHours },
   };
@@ -201,7 +220,7 @@ export async function cancelChange(id: string, customer_id: string, kind: Change
   const b = await getBooking(id);
   if (!b || b.customer_id !== customer_id) throw new BookingError("ไม่พบการจอง", "notfound");
   const c = pendingOf(await listChanges([b.id]), kind);
-  if (!c) throw new BookingError(kind === "reschedule" ? "ไม่มีคำขอเปลี่ยนเวลาที่รอตอบ (เพื่อนอาจตอบไปแล้ว)" : "ไม่มีคำขอต่อเวลาที่รอตอบ (เพื่อนอาจตอบไปแล้ว)", "state");
+  if (!c) throw new BookingError(`ไม่มีคำขอ${KIND_TXT[kind]}ที่รอตอบ (เพื่อนอาจตอบไปแล้ว)`, "state");
   const actor = `customer:${customer_id}`;
   const stamp = { decided_at: now(), decided_by: actor, reason: "ลูกค้ายกเลิกคำขอ" };
   let r: Change | null;
@@ -214,7 +233,7 @@ export async function cancelChange(id: string, customer_id: string, kind: Change
   }
   if (!r) throw new BookingError("เพื่อนตอบคำขอนี้ไปแล้ว · รีเฟรชหน้าเพื่อดูผล", "state");
   await addEvent(b.id, `${kind}_cancelled`, actor, { change: c.id });
-  await notify({ user_type: "parttime", user_id: b.parttime_id, kind: `booking_${kind}`, title: kind === "reschedule" ? `ลูกค้ายกเลิกคำขอเปลี่ยนเวลา ${b.code}` : `ลูกค้ายกเลิกคำขอต่อเวลา ${b.code}`, body: kind === "reschedule" ? `นัดยังเป็นเวลาเดิม ${when(b.starts_at)} · ไม่ต้องตอบแล้ว` : "ไม่ต้องตอบแล้ว · ไม่มีการตัดเงิน", url: ptJobs(b) });
+  await notify({ user_type: "parttime", user_id: b.parttime_id, kind: `booking_${kind}`, title: `ลูกค้ายกเลิกคำขอ${KIND_TXT[kind]} ${b.code}`, body: kind === "reschedule" ? `นัดยังเป็นเวลาเดิม ${when(b.starts_at)} · ไม่ต้องตอบแล้ว` : "ไม่ต้องตอบแล้ว · ไม่มีการตัดเงิน", url: ptJobs(b) });
   return r;
 }
 
@@ -279,7 +298,10 @@ export async function respondExtend(id: string, parttime_id: string, accept: boo
   let r: Booking | null;
   try {
     // ตัดจากกระเป๋าลูกค้าเข้า escrow + เพิ่มค่าบริการ/ยอดรวม ในรายการเดียว (idem ต่อคำขอ — กดซ้ำไม่ตัดซ้ำ)
-    r = await moveBooking(b.id, ["checked_in"], { price_satang: b.price_satang + amt, total_satang: b.total_satang + amt, extra_hours: ext.hours + 1 },
+    // งานคาเฟ่: ชั่วโมงที่ต่อนับเป็นยอดในร้าน หรือยอดนอกร้าน (ถ้าออกนอกร้านแล้ว) — ใช้แบ่งเงินร้านตอนจบงาน
+    const cf = b.place?.cafe;
+    const placePatch = cf ? { place: { ...b.place, cafe: cf.out_active ? { ...cf, out_satang: cf.out_satang + amt } : { ...cf, in_satang: cf.in_satang + amt } } } : {};
+    r = await moveBooking(b.id, ["checked_in"], { price_satang: b.price_satang + amt, total_satang: b.total_satang + amt, extra_hours: ext.hours + 1, ...placePatch },
       { kind: "confirm", ref: { type: "booking", id: b.id }, idem: `extend:${c.id}`, note: `ต่อเวลา +1 ชม. ${b.code}`, actor, legs: [
         { owner_type: "customer", owner_id: b.customer_id, bucket: "available", amount: -amt },
         { owner_type: "platform", owner_id: PLATFORM, bucket: "escrow", amount: amt },
@@ -294,5 +316,69 @@ export async function respondExtend(id: string, parttime_id: string, accept: boo
   await addEvent(b.id, "extended", actor, { change: c.id, hours: 1, amount: amt, total_hours: b.hours + ext.hours + 1 });
   await notify({ user_type: "customer", user_id: b.customer_id, kind: "booking_extend", title: `ต่อเวลา +1 ชม. แล้ว · ${b.code}`, body: `ตัด ${baht(amt)} จากกระเป๋า · พักไว้กับเราจนจบนัด`, url: `/order/${b.id}` });
   await sendMessage(r, "system", null, `ต่อเวลา +1 ชม. แล้ว · รวม ${b.hours + ext.hours + 1} ชม.`).catch(() => {});
+  return r;
+}
+
+// ── ออกนอกร้าน (Matcha Café) ──
+export async function requestCafeOut(id: string, customer_id: string, hours: number): Promise<Change> {
+  const b = await getBooking(id);
+  if (!b || b.customer_id !== customer_id) throw new BookingError("ไม่พบการจอง", "notfound");
+  const info = await changeInfo(b);
+  if (!info.cafe || info.cafe.can_out === null) throw new BookingError("ขอออกนอกร้านได้เฉพาะงานคาเฟ่ระหว่างนัด (หลังเพื่อนเช็กอินแล้ว)", "state");
+  if (info.cafe.can_out) throw new BookingError(info.cafe.can_out, "limit");
+  const h = Math.floor(Number(hours));
+  if (!(h >= 1 && h <= info.cafe.out_max_hours)) throw new BookingError(`เลือก 1–${info.cafe.out_max_hours} ชม. (ไม่เกินเวลานัดที่เหลือ)`, "hours");
+  const price = info.cafe.out_rate_satang * h;
+  if (!(price > 0)) throw new BookingError("คำนวณค่าออกนอกร้านไม่ได้ · ติดต่อทีมงาน", "bad");
+  const avail = (await balances("customer", customer_id)).available ?? 0;
+  if (avail < price) throw new BookingError(`ยอดในกระเป๋าไม่พอ (ต้องใช้ ${baht(price)} · ขาด ${baht(price - avail)}) · เติมเงินก่อนแล้วขอใหม่`, "funds", { need: price, available: avail, short: price - avail, topup: "/wallet" });
+  const rules = await getCustomerRules();
+  const c = await insertChange({ booking_id: b.id, kind: "cafe_out", old_starts_at: null, new_starts_at: null, hours: h, amount_satang: price, reason: null, expires_at: new Date(Date.now() + rules.extendWaitMinutes * 60_000).toISOString() });
+  await addEvent(b.id, "cafe_out_requested", `customer:${customer_id}`, { change: c.id, hours: h, amount: price });
+  await notify({ user_type: "parttime", user_id: b.parttime_id, kind: "booking_cafe_out", title: `ลูกค้าขอพาออกนอกร้าน ${h} ชม. · ${b.code}`, body: `ค่าบริการเพิ่ม ${baht(price)} · ไปเฉพาะเมื่อคุณสะดวก · ตอบภายใน ${rules.extendWaitMinutes} นาที`, url: ptJobs(b) });
+  return c;
+}
+
+/** เพื่อนยินยอม/ไม่สะดวกออกนอกร้าน · ยินยอม = ตัดเงินลูกค้าเข้า escrow + บันทึกยอดนอกร้าน + ขอให้แชร์ตำแหน่งตลอดช่วงนอกร้าน */
+export async function respondCafeOut(id: string, parttime_id: string, accept: boolean, reason = ""): Promise<Booking> {
+  const b = await getBooking(id);
+  if (!b || b.parttime_id !== parttime_id) throw new BookingError("ไม่พบงานนี้", "notfound");
+  const c = pendingOf(await listChanges([b.id]), "cafe_out");
+  if (!c) throw new BookingError("ไม่มีคำขอออกนอกร้านที่รอตอบ (อาจหมดเวลาแล้ว)", "state");
+  const actor = `parttime:${parttime_id}`;
+  if (!accept) {
+    const r = await patchChange(c.id, ["pending"], { status: "declined", reason: reason.trim().slice(0, 200) || null, decided_at: now(), decided_by: actor });
+    if (!r) throw new BookingError("คำขอนี้ตอบไปแล้ว", "state");
+    await addEvent(b.id, "cafe_out_declined", actor, { change: c.id });
+    await notify({ user_type: "customer", user_id: b.customer_id, kind: "booking_cafe_out", title: `${b.parttime_nick ?? "เพื่อน"} สะดวกอยู่ในร้าน`, body: `${b.code} · ไม่มีการตัดเงิน · นั่งต่อในร้านได้ตามเวลาเดิม`, url: `/order/${b.id}` });
+    return b;
+  }
+  const cf = b.place?.cafe;
+  const fail = async (why: string) => { await patchChange(c.id, ["pending", "accepted"], { status: "failed", reason: why, decided_at: now(), decided_by: actor }).catch(() => null); };
+  if (!cf || b.status !== "checked_in" || b.pt_done_at || cf.out_active) { await fail("นัดนี้จบหรือเปลี่ยนสถานะแล้ว"); throw new BookingError("นัดนี้จบหรือเปลี่ยนสถานะแล้ว · ออกนอกร้านไม่ได้", "state"); }
+  const claimed = await patchChange(c.id, ["pending"], { status: "accepted", decided_at: now(), decided_by: actor });
+  if (!claimed) throw new BookingError("คำขอนี้ตอบไปแล้ว", "state");
+  const amt = c.amount_satang;
+  let r: Booking | null;
+  try {
+    r = await moveBooking(b.id, ["checked_in"], { price_satang: b.price_satang + amt, total_satang: b.total_satang + amt, place: { ...b.place, cafe: { ...cf, out_satang: cf.out_satang + amt, out_hours: c.hours, out_active: true } } },
+      { kind: "confirm", ref: { type: "booking", id: b.id }, idem: `cafe_out:${c.id}`, note: `ออกนอกร้าน ${c.hours} ชม. ${b.code}`, actor, legs: [
+        { owner_type: "customer", owner_id: b.customer_id, bucket: "available", amount: -amt },
+        { owner_type: "platform", owner_id: PLATFORM, bucket: "escrow", amount: amt },
+      ] });
+  } catch (e) {
+    if (e instanceof WalletError) {
+      await fail("ยอดในกระเป๋าลูกค้าไม่พอ");
+      await notify({ user_type: "customer", user_id: b.customer_id, kind: "booking_cafe_out", title: `ออกนอกร้าน ${b.code} ไม่สำเร็จ`, body: `ยอดในกระเป๋าไม่พอ ${baht(amt)} · เติมเงินแล้วขอใหม่ได้`, url: "/wallet" });
+      throw new BookingError("ยอดในกระเป๋าลูกค้าไม่พอ · แจ้งลูกค้าเติมเงินแล้วขอใหม่ได้", "funds");
+    }
+    await patchChange(c.id, ["accepted"], { status: "pending", decided_at: null, decided_by: null }).catch(() => null);
+    throw e;
+  }
+  if (!r) { await fail("นัดนี้จบหรือเปลี่ยนสถานะแล้ว"); throw new BookingError("นัดนี้จบหรือเปลี่ยนสถานะแล้ว · ออกนอกร้านไม่ได้", "state"); }
+  await addEvent(b.id, "cafe_out", actor, { change: c.id, hours: c.hours, amount: amt });
+  await notify({ user_type: "customer", user_id: b.customer_id, kind: "booking_cafe_out", title: `ออกนอกร้านได้แล้ว · ${b.code}`, body: `${c.hours} ชม. · ตัด ${baht(amt)} จากกระเป๋า · พักไว้กับเราจนจบนัด`, url: `/order/${b.id}` });
+  await notify({ user_type: "admin", user_id: "ops", kind: "cafe_out", title: `ออกนอกร้าน ${b.code}`, body: `${b.parttime_nick ?? "เพื่อน"} · ${cf.name} · ${c.hours} ชม. · ดูตำแหน่งล่าสุดที่หน้า Matcha Café`, url: "/admin/cafe" });
+  await sendMessage(r, "system", null, `ออกนอกร้าน ${c.hours} ชม. แล้ว · ${b.parttime_nick ?? "เพื่อน"}แชร์ตำแหน่งให้ทีมงานตลอดช่วงนอกร้าน · มีเหตุฉุกเฉินกด SOS ได้ตลอด`).catch(() => {});
   return r;
 }

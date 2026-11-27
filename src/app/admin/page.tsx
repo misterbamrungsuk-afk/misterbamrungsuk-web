@@ -81,7 +81,7 @@ export default async function AdminHome() {
           {([
             ["เงินเข้าบัญชีบริษัท (เติม − โอนออก)", m.bank], ["กระเป๋าลูกค้า (ใช้ได้)", m.customerAvail], ["ลูกค้า (กันไว้รอตอบรับ)", m.customerHeld],
             ["Part-Time รอปล่อยเงิน", m.ptPending], ["Part-Time ถอนได้", m.ptAvail], ["Part-Time กำลังถอน", m.ptWithdrawing],
-            ["ค้างจ่ายพาร์ทเนอร์ (ค่าห้อง)", m.partner], ["หัก ณ ที่จ่าย ค้างนำส่ง", m.wht], ["ยอดโอนรอบถัดไป (สุทธิ)", q.withdrawSum],
+            ["ค้างจ่ายพาร์ทเนอร์ (ค่าห้อง)", m.partner], ["รายได้คาเฟ่ของบริษัท (ส่วนแบ่งร้าน)", m.cafe ?? 0], ["หัก ณ ที่จ่าย ค้างนำส่ง", m.wht], ["ยอดโอนรอบถัดไป (สุทธิ)", q.withdrawSum],
           ] as [string, number][]).map(([k, v]) => <div key={k} className="flex justify-between py-1.5 text-sm"><span className="text-ink-300">{k}</span><span className="tabular-nums">{baht(v)}</span></div>)}
           {/* เงินพักร้านค้า/ห้องพัก เทียบกับยอดที่ควรเป็นจากกระทบยอด */}
           {([

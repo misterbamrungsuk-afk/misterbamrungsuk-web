@@ -16,8 +16,8 @@ const GOLD = "#e8c472";
 const JOBS_RELOAD = "pt:jobs-reload";
 const LN = "rgba(243,234,217,0.07)";
 const baht = (s: number) => "฿" + (s / 100).toLocaleString("en-US");
-type Chg = { id: string; kind: "reschedule" | "extend"; old_starts_at: string | null; new_starts_at: string | null; hours: number; amount_satang: number; reason: string | null; expires_at: string };
-type B = { id: string; code: string; status: string; starts_at: string; hours: number; total_satang: number; price_satang: number; place: { label: string; detail: string; lat?: number; lng?: number }; note: string | null; expires_at: string | null; customer_name: string | null; pt_done_at?: string | null; pending_change?: Chg | null; extra_hours?: number };
+type Chg = { id: string; kind: "reschedule" | "extend" | "cafe_out"; old_starts_at: string | null; new_starts_at: string | null; hours: number; amount_satang: number; reason: string | null; expires_at: string };
+type B = { id: string; code: string; status: string; starts_at: string; hours: number; total_satang: number; price_satang: number; place: { label: string; detail: string; lat?: number; lng?: number; cafe?: { name: string; shift: "day" | "night"; out_active: boolean; out_hours: number } }; note: string | null; expires_at: string | null; customer_name: string | null; pt_done_at?: string | null; pending_change?: Chg | null; extra_hours?: number };
 const hrs = (b: B) => b.hours + (b.extra_hours ?? 0);
 const fmt = (iso: string) => new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const q = (mb: string, t: string) => `mb=${encodeURIComponent(mb)}${t ? `&t=${encodeURIComponent(t)}` : ""}`;
@@ -54,7 +54,7 @@ export function PtIncoming({ mb, t }: { mb: string; t: string }) {
   };
   // ตอบคำขอเปลี่ยนเวลา / ต่อเวลาของลูกค้า
   const [chAsk, setChAsk] = useState(""); // id งานที่กำลังยืนยัน "ไม่สะดวก" คำขอเปลี่ยนแปลง
-  const act3 = async (id: string, action: "reschedule_accept" | "reschedule_decline" | "extend_accept" | "extend_decline") => {
+  const act3 = async (id: string, action: "reschedule_accept" | "reschedule_decline" | "extend_accept" | "extend_decline" | "out_accept" | "out_decline") => {
     setBusy(id); setChAsk(""); setErr("");
     const r = await fetch(`/api/pt/bookings/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mb, t, action, reason: reason[id] ?? "" }) }).catch(() => null);
     const d = await r?.json().catch(() => null);
@@ -122,6 +122,18 @@ export function PtIncoming({ mb, t }: { mb: string; t: string }) {
             {b.pending_change && (() => {
               const c = b.pending_change;
               const re = c.kind === "reschedule";
+              const out = c.kind === "cafe_out";
+              if (out) return (
+                <div role="group" aria-label="คำขอออกนอกร้าน" className="rounded-[14px] flex flex-col gap-2" style={{ padding: 12, background: "rgba(232,196,114,0.08)", border: "1px solid rgba(232,196,114,.45)" }}>
+                  <b className="font-semibold text-[14.5px]">ลูกค้าขอพาออกนอกร้าน {c.hours} ชม.</b>
+                  <span className="text-[13px] font-light text-[#d9c9b4] leading-[1.55]">ค่าบริการเพิ่ม <b className="font-semibold" style={{ color: GOLD }}>{baht(c.amount_satang)}</b> · ได้ส่วนแบ่งตามปกติ · ไปเฉพาะเมื่อคุณสะดวกและปลอดภัย · ต้องเปิดแชร์ตำแหน่งตลอดช่วงนอกร้าน</span>
+                  <span className="text-[12px] font-light text-[#b5a596]">ตอบได้ถึง {fmt(c.expires_at)} · ไม่ตอบ = อยู่ในร้านตามเดิม</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" disabled={!!busy} onClick={() => act3(b.id, "out_decline")} className="h-11 rounded-xl text-[13px] text-[#f3ead9] disabled:opacity-50" style={{ border: `1px solid ${LN}` }}>{busy === b.id ? "กำลังบันทึก…" : "อยู่ในร้าน"}</button>
+                    <button type="button" disabled={!!busy} onClick={() => act3(b.id, "out_accept")} className="h-11 rounded-xl bg-[#e8c472] text-[#1b130b] text-[13px] font-semibold disabled:opacity-50">{busy === b.id ? "กำลังบันทึก…" : "ยินยอมออกนอกร้าน"}</button>
+                  </div>
+                </div>
+              );
               return (
                 <div role="group" aria-label={re ? "คำขอเปลี่ยนเวลา" : "คำขอต่อเวลา"} className="rounded-[14px] flex flex-col gap-2" style={{ padding: 12, background: "rgba(232,196,114,0.08)", border: "1px solid rgba(232,196,114,.45)" }}>
                   <b className="font-semibold text-[14.5px]">{re ? "ลูกค้าขอเปลี่ยนเวลานัด" : "ลูกค้าขอต่อเวลา +1 ชม."}</b>
@@ -142,6 +154,7 @@ export function PtIncoming({ mb, t }: { mb: string; t: string }) {
               );
             })()}
             {b.status === "accepted" && <TravelShare mb={mb} t={t} id={b.id} startsAt={b.starts_at} dest={b.place} />}
+            {b.status === "checked_in" && b.place.cafe?.out_active && <TravelShare mb={mb} t={t} id={b.id} startsAt={b.starts_at} dest={b.place} mode="outside" />}
             {(b.status === "accepted" || b.status === "checked_in") && <CallButton bookingId={b.id} who="pt" mb={mb} t={t ?? undefined} peerName="ลูกค้า" />}
             <div className="grid grid-cols-3 gap-2">
               {b.status === "accepted" && <button type="button" disabled={!!busy || !soon} onClick={() => act2(b.id, "checkin")} className="h-11 rounded-xl bg-[#e8c472] text-[#1b130b] text-[13px] font-semibold disabled:opacity-40">ถึงจุดนัด</button>}

@@ -6,6 +6,7 @@ import { PortalNav, LogoutButton } from "./nav";
 import { AvatarView } from "@/components/avatar-editor";
 import { NoticeBell } from "@/components/notice-inbox";
 import { isHotelPartner } from "@/lib/hotels/store";
+import { getCafe } from "@/lib/cafe/settings";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "พอร์ทัลพาร์ทเนอร์ · Mister Bamrungsuk" };
@@ -27,7 +28,7 @@ export default async function PortalLayout({ children }: { children: React.React
           <a href="/partner/portal/listing" aria-label="รูปโปรไฟล์" className="shrink-0"><AvatarView as="partner" letter={p.business_name} size={32} /></a>
           <LogoutButton />
         </header>
-        <PortalNav hotel={await isHotelPartner(p).catch(() => false)} />
+        <PortalNav hotel={await isHotelPartner(p).catch(() => false)} cafe={(await getCafe().catch(() => null))?.venues.some((v) => v.owner === "partner" && v.partner_id === p.id) ?? false} />
         {st === "pending" && (
           <p className="mx-5 mt-4 rounded-2xl border border-gold-500/40 bg-gold-500/5 px-4 py-3 text-xs text-ink-200">
             บัญชี{ACCOUNT_LABEL.pending} — ทีมงานกำลังตรวจ QC/สลิป หน้าร้านจะเปิดแสดงได้หลังอนุมัติ

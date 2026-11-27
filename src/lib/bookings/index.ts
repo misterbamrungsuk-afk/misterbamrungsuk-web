@@ -11,7 +11,7 @@ import { inThailand } from "@/lib/geo";
 // การจองลูกค้า ↔ Part-Time (supabase/booking/0001_booking.sql) — เงินเดินผ่าน wallet:
 // ส่งคำขอ: ลูกค้า.available → ลูกค้า.held · ตอบรับ: held → บริษัท.escrow · ปฏิเสธ/หมดเวลา/ยกเลิกก่อนตอบรับ: held → available
 export type PlaceType = "out" | "outdoor" | "mall" | "cafe" | "condo" | "hotel" | "spa";
-export type Place = { type: PlaceType; label: string; detail: string; spa_id?: string; spa_name?: string; /** จุดนัดที่ลูกค้าปักหมุด (ใช้คิดระยะ/เวลาถึง และให้ Part-Time นำทาง) */ lat?: number; lng?: number };
+export type Place = { type: PlaceType; label: string; detail: string; spa_id?: string; spa_name?: string; /** จุดนัดที่ลูกค้าปักหมุด (ใช้คิดระยะ/เวลาถึง และให้ Part-Time นำทาง) */ lat?: number; lng?: number; /** งาน Matcha Café (lib/cafe) — มีค่า = คิดราคา/แบ่งเงินแบบคาเฟ่ */ cafe?: import("@/lib/cafe/shared").CafePlace };
 export type Status = "requested" | "accepted" | "declined" | "expired" | "cancelled" | "cancel_requested" | "checked_in" | "completed" | "disputed" | "refunded";
 export type Booking = {
   id: string; code: string; customer_id: string; customer_email: string | null; customer_name: string | null;
@@ -189,7 +189,7 @@ async function releaseHold(b: Booking, to: "declined" | "expired" | "cancelled",
 export type CreateInput = { pid: string; hours: 3 | 5; starts_at: string; place: Place; note: string };
 /** quick = จองจากเรียกด่วน: เงินกันไว้แล้วใน held (hold) → ย้ายเป็นเงินกันของนัดนี้ ส่วนต่างคืน available ในรายการเดียว
  *  onInsert = บันทึกเลขการจองลงคำขอเรียกด่วนก่อนย้ายเงิน (กู้คืนได้ถ้าระบบล่มกลางทาง) */
-export type CreateOpts = { quick?: { hold: number; onInsert: (b: Booking) => Promise<void> } };
+export type CreateOpts = { quick?: { hold: number; onInsert: (b: Booking) => Promise<void> }; /** ราคาค่าบริการ (บาท) ที่คิดมาแล้ว เช่น รอบคาเฟ่ — ไม่ใช้ราคาตามระดับเพื่อน */ price?: number };
 
 // วันในสัปดาห์ตามเวลาไทย (ตรงกับคีย์ใน work.days ของ Part-Time)
 const TH_DAY = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
@@ -235,7 +235,7 @@ export async function createBooking(cust: { sub: string; email: string; name?: s
   const clash = (await listForParttime(a.id)).some((b) => ["requested", "accepted", "checked_in"].includes(b.status) && Math.abs(Date.parse(b.starts_at) - start) < Math.max(b.hours + (b.extra_hours ?? 0), input.hours) * 3600_000);
   if (clash) throw new BookingError("ช่วงเวลานี้เพื่อนมีนัดแล้ว ลองเลือกเวลาอื่น", "clash");
   if (input.note && hasContact(input.note)) throw new BookingError("ข้อความฝากถึงเพื่อนห้ามมีเบอร์โทร LINE หรือช่องทางติดต่อ");
-  const price = (await priceFor(a, input.hours)) * 100;
+  const price = (opts.price ?? (await priceFor(a, input.hours))) * 100;
   const total = price + Math.max(0, Math.round(roomFee)) * 100;
   if (opts.quick) {
     if (total > opts.quick.hold) throw new BookingError("ราคานัดเกินยอดที่ลูกค้ากันไว้", "funds");

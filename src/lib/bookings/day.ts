@@ -84,15 +84,19 @@ async function split(live: Booking, actor: string, tip: number, beforeMove?: () 
   const b: Booking = { ...live }; // ภาพนิ่ง — โหมดสาธิตคืนแถวตัวจริง (ห้ามอ่านยอดที่เปลี่ยนระหว่างทาง)
   if (beforeMove) await beforeMove().catch((e) => console.error("split hook", e));
   const cfg = await getEarnings();
-  const pct = pctFor(cfg.tiers, (await completedThisMonth(b.parttime_id)) + 1);
-  const ptShare = Math.round(b.price_satang * pct / 100);
-  const room = await roomLegs(b, b.room_fee_satang ?? 0);
+  const cases = (await completedThisMonth(b.parttime_id)) + 1;
+  // งาน Matcha Café: ส่วนแบ่งน้อง/ร้าน/บริษัทตามตั้งค่าคาเฟ่ (ยอดในร้าน vs นอกร้าน) · นัดปกติ: น้องตามขั้น บริษัทได้ที่เหลือ
+  const cafe = b.place?.cafe ? await (await import("@/lib/cafe")).cafeLegs(b, cases) : null;
+  const pct = cafe ? cafe.pct : pctFor(cfg.tiers, cases);
+  const ptShare = cafe ? cafe.ptShare : Math.round(b.price_satang * pct / 100);
+  const room = cafe ? cafe.legs : await roomLegs(b, b.room_fee_satang ?? 0);
+  const keep = cafe ? cafe.revenue : b.price_satang - ptShare;
   const run = async (t: number) => {
     const tipPt = Math.round(t * cfg.tipPct / 100);
     const legs: Leg[] = [
       { owner_type: "platform", owner_id: PLATFORM, bucket: "escrow", amount: -b.total_satang },
       { owner_type: "parttime", owner_id: b.parttime_id, bucket: "pending", amount: ptShare + tipPt },
-      { owner_type: "platform", owner_id: PLATFORM, bucket: "revenue", amount: b.price_satang - ptShare + (t - tipPt) },
+      { owner_type: "platform", owner_id: PLATFORM, bucket: "revenue", amount: keep + (t - tipPt) },
     ];
     legs.push(...room);
     if (t > 0) legs.push({ owner_type: "customer", owner_id: b.customer_id, bucket: "available", amount: -t });

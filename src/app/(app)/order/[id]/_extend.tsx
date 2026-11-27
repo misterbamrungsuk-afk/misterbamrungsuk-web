@@ -8,8 +8,10 @@ export const GOLD = "#e8c472";
 export const LN = "rgba(243,234,217,0.07)";
 export const baht = (s: number) => "฿" + (s / 100).toLocaleString("en-US");
 export const fmt = (iso: string) => new Date(iso).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-export type Chg = { id: string; kind: "reschedule" | "extend"; status: "pending" | "accepted" | "declined" | "expired" | "failed" | "cancelled"; old_starts_at: string | null; new_starts_at: string | null; hours: number; amount_satang: number; reason: string | null; expires_at: string; created_at: string; decided_at: string | null };
-export type CI = { changes: Chg[]; pending: Chg | null; extra_hours: number; hourly_satang: number; can_reschedule: string | null; can_extend: string | null; rules: { rescheduleMinHours: number; rescheduleWaitHours: number; extendMaxHours: number } } | null;
+export type Chg = { id: string; kind: "reschedule" | "extend" | "cafe_out"; status: "pending" | "accepted" | "declined" | "expired" | "failed" | "cancelled"; old_starts_at: string | null; new_starts_at: string | null; hours: number; amount_satang: number; reason: string | null; expires_at: string; created_at: string; decided_at: string | null };
+export type CI = { changes: Chg[]; pending: Chg | null; extra_hours: number; hourly_satang: number; can_reschedule: string | null; can_extend: string | null; rules: { rescheduleMinHours: number; rescheduleWaitHours: number; extendMaxHours: number };
+  /** งาน Matcha Café — can_out: "" = ขอได้ · ข้อความ = เหตุผล · null = ไม่แสดง */
+  cafe?: { can_out: string | null; out_rate_satang: number; out_max_hours: number; out_hours: number; out_active: boolean; shift: "day" | "night"; extend_out: boolean } } | null;
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(); window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
@@ -53,23 +55,62 @@ export function ExtendSheet({ id, ch, onClose, onDone }: { id: string; ch: NonNu
   );
 }
 
+/** Matcha Café: ขอพาเพื่อนออกนอกร้าน N ชม. (ตัดเงินเมื่อเพื่อนยินยอม) */
+export function OutSheet({ id, ch, onClose, onDone }: { id: string; ch: NonNullable<CI>; onClose: () => void; onDone: (msg: string) => void }) {
+  const cf = ch.cafe!;
+  const [h, setH] = useState(Math.min(1, cf.out_max_hours) || 1);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<{ t: string; topup?: boolean } | null>(null);
+  const send = async () => {
+    setBusy(true); setErr(null);
+    const r = await fetch(`/api/bookings/${id}/go-out`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ hours: h }) }).catch(() => null);
+    const d = await r?.json().catch(() => null);
+    setBusy(false);
+    if (!d?.ok) return setErr({ t: d?.error || "ส่งไม่สำเร็จ กรุณาลองใหม่", topup: r?.status === 402 });
+    onDone("ส่งคำขอออกนอกร้านแล้ว · ตัดเงินเมื่อเพื่อนยินยอม");
+  };
+  const hours = Array.from({ length: Math.max(0, cf.out_max_hours) }, (_, i) => i + 1);
+  return (
+    <Sheet title="ขอพาเพื่อนออกนอกร้าน" onClose={onClose}>
+      {cf.can_out ? <p className="m-0 rounded-2xl text-[14px]" style={{ padding: 14, background: "#251d1b" }}>{cf.can_out}</p> : <>
+        <div className="flex flex-col gap-2">
+          <span className="text-[13px] font-light text-[#d9c9b4]">อยู่นอกร้านกี่ชั่วโมง (จากเวลานัดที่เหลือ)</span>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="จำนวนชั่วโมงนอกร้าน">
+            {hours.map((x) => <button key={x} type="button" role="radio" aria-checked={h === x} onClick={() => setH(x)} className="h-11 min-w-[64px] px-4 rounded-xl text-[14px] font-semibold" style={{ border: `1px solid ${h === x ? GOLD : LN}`, background: h === x ? GOLD : "transparent", color: h === x ? "#1b130b" : "#f3ead9" }}>{x} ชม.</button>)}
+          </div>
+        </div>
+        <div className="rounded-2xl text-[14px] flex flex-col gap-1" style={{ padding: 14, background: "#251d1b" }}>
+          <span className="flex justify-between"><span>ค่าออกนอกร้าน {baht(cf.out_rate_satang)} × {h} ชม.</span><b style={{ color: GOLD }}>{baht(cf.out_rate_satang * h)}</b></span>
+          <span className="text-[12.5px] font-light text-[#d9c9b4]">ตัดจากกระเป๋าเมื่อเพื่อนยินยอม · พักไว้กับเราจนจบนัด · เพื่อนเลือกได้ว่าจะไปหรือไม่ · ช่วงนอกร้านเพื่อนแชร์ตำแหน่งให้ทีมงานตลอด · ไม่มีบริการทางเพศทุกกรณี</span>
+        </div>
+      </>}
+      {err && <p role="alert" className="m-0 text-[13px] text-[#ff8a9a]">{err.t}{err.topup && <> · <Link href="/wallet" className="underline" style={{ color: GOLD }}>เติมเงิน</Link></>}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={onClose} className="h-12 rounded-[14px] text-[#f3ead9]" style={{ border: `1px solid ${LN}` }}>อยู่ในร้าน</button>
+        <button type="button" disabled={busy || !!cf.can_out} onClick={send} className="h-12 rounded-[14px] font-semibold text-[#1b130b] disabled:opacity-45" style={{ background: GOLD }}>{busy ? "กำลังส่ง…" : "ส่งคำขอ"}</button>
+      </div>
+    </Sheet>
+  );
+}
+
 /** การ์ดคำขอที่รอเพื่อนตอบ + ปุ่มยกเลิกคำขอ (ยืนยันในหน้า) */
 export function PendingChange({ id, c, startsAt, onDone }: { id: string; c: Chg; startsAt: string; onDone: (msg: string) => void }) {
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const re = c.kind === "reschedule";
+  const out = c.kind === "cafe_out";
   const cancel = async () => {
     setBusy(true); setErr("");
     const r = await fetch(`/api/bookings/${id}/${c.kind}`, { method: "DELETE" }).catch(() => null);
     const d = await r?.json().catch(() => null);
     setBusy(false);
     if (!d?.ok) { setAsk(false); return setErr(d?.error || "ยกเลิกไม่สำเร็จ กรุณาลองใหม่"); }
-    onDone(re ? "ยกเลิกคำขอเปลี่ยนเวลาแล้ว · นัดยังเป็นเวลาเดิม" : "ยกเลิกคำขอต่อเวลาแล้ว · ไม่มีการตัดเงิน");
+    onDone(re ? "ยกเลิกคำขอเปลี่ยนเวลาแล้ว · นัดยังเป็นเวลาเดิม" : out ? "ยกเลิกคำขอออกนอกร้านแล้ว · ไม่มีการตัดเงิน" : "ยกเลิกคำขอต่อเวลาแล้ว · ไม่มีการตัดเงิน");
   };
   return (
     <div className="rounded-[20px] flex flex-col gap-1" style={{ padding: 14, border: `1px solid ${GOLD}`, background: "rgba(232,196,114,0.08)" }}>
-      <b className="font-semibold text-[15px]">{re ? "รอเพื่อนตอบคำขอเปลี่ยนเวลา" : "รอเพื่อนตอบคำขอต่อเวลา +1 ชม."}</b>
+      <b className="font-semibold text-[15px]">{re ? "รอเพื่อนตอบคำขอเปลี่ยนเวลา" : out ? `รอเพื่อนตอบคำขอออกนอกร้าน ${c.hours} ชม.` : "รอเพื่อนตอบคำขอต่อเวลา +1 ชม."}</b>
       <span className="text-[13px] font-light text-[#d9c9b4]">{re ? `${fmt(c.old_starts_at ?? startsAt)} → ${fmt(c.new_starts_at!)} · นัดยังเป็นเวลาเดิมจนเพื่อนรับ` : `ค่าบริการเพิ่ม ${baht(c.amount_satang)} · ตัดจากกระเป๋าเมื่อเพื่อนรับ`}</span>
       <span className="text-[12px] font-light text-[#b5a596]">เพื่อนตอบได้ถึง {fmt(c.expires_at)} · ไม่ตอบ = ไม่มีอะไรเปลี่ยน</span>
       {err && <p role="alert" className="m-0 text-[13px] text-[#ff8a9a]">{err}</p>}

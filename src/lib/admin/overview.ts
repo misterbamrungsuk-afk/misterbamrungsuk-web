@@ -36,7 +36,7 @@ export async function overview() {
       monthGmv: done.reduce((s, b) => s + b.total_satang, 0),
     },
     money: {
-      revenue: pf("revenue"), escrow: pf("escrow"), marketEscrow: pf("market_escrow"), hotelEscrow: pf("hotel_escrow"), bank: -pf("bank") || 0, wht: pf("wht_payable"), partner: pf("partner_payable"),
+      revenue: pf("revenue"), escrow: pf("escrow"), marketEscrow: pf("market_escrow"), hotelEscrow: pf("hotel_escrow"), bank: -pf("bank") || 0, wht: pf("wht_payable"), partner: pf("partner_payable"), cafe: pf("cafe_revenue"),
       customerAvail: sum("customer", "available"), customerHeld: sum("customer", "held"),
       ptPending: sum("parttime", "pending"), ptAvail: sum("parttime", "available"), ptWithdrawing: sum("parttime", "withdrawing"),
     },
