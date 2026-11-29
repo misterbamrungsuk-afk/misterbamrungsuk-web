@@ -175,6 +175,7 @@ function PayInner() {
       fd.append("accept_terms", "true"); fd.append("consent_pdpa", "true"); fd.append("consent_criminal", "true"); fd.append("turnstile", ts);
       if (!free) fd.append("slip", await dataUrlToFile(slip, "slip.jpg"));
       if (invite) fd.append("invite", invite);
+      try { const c = sessionStorage.getItem("mb_join_cafe"); if (c) fd.append("cafe", c); } catch {}
       if (ref.trim()) fd.append("recruit_code", ref.trim().toUpperCase());
       const res = await fetch("/api/join/register", { method: "POST", body: fd });
       const data = (await res.json()) as { ok?: boolean; mb_code?: string; link?: string; error?: string; fields?: string[]; needOtp?: boolean; login?: string };

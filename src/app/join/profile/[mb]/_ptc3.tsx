@@ -3,6 +3,7 @@
 // งานเข้า (บอร์ด P-Incoming) + แชทกับลูกค้า — ใช้ข้อมูลการจองจริง (/api/pt/bookings)
 import { useCallback, useEffect, useRef, useState } from "react";
 import { TravelShare } from "./travel-share";
+import { CafeCard } from "./cafe-card";
 import { CallButton } from "@/components/call/call-button";
 import { NoShowReport } from "./noshow-report";
 import { ChatNotice } from "@/components/chat-notice";
@@ -71,6 +72,7 @@ export function PtIncoming({ mb, t }: { mb: string; t: string }) {
 
   return (
     <section className="flex flex-col gap-3 px-4 pb-4">
+      <CafeCard mb={mb} t={t ?? null} />
       <div className="flex justify-between items-baseline"><h2 className="m-0 text-[18px] font-medium">งานเข้า</h2><span className="text-[13px] font-light" style={{ color: GOLD }}>{incoming.length} งาน</span></div>
       {err && <p role="alert" className="m-0 text-[13px] text-[#ff8a9a]">{err}</p>}
       {rows === null ? <p className="m-0 text-[13px] font-light text-[#b5a596]">กำลังโหลด…</p> : !incoming.length && !upcoming.length ? (

@@ -8,8 +8,9 @@ import { Card, PageHead } from "../admin-nav";
 import { SHIFT_ICON, SHIFT_LABEL, cafePtPct, cafeSplit, roundStarts, type CafeSettings, type CafeVenue, type PerShift, type Shift } from "@/lib/cafe/shared";
 import type { Tier } from "@/lib/join/earnings-shared";
 import type { CafeReport } from "@/lib/cafe";
+import { CafeStaffPanel } from "@/components/cafe-staff";
 
-export type QueueRow = { id: string; code: string; venue: string; starts_at: string; hours: number; status: string; shift: Shift; pt: string; customer: string; total_satang: number; out_hours: number; out_active: boolean; track: { lat: number; lng: number; at: string } | null };
+export type QueueRow = { mode: "round" | "out"; id: string; code: string; venue: string; starts_at: string; hours: number; status: string; shift: Shift; pt: string; customer: string; total_satang: number; out_hours: number; out_active: boolean; track: { lat: number; lng: number; at: string } | null };
 
 const inp = "h-10 w-full rounded-lg border border-ink-600 bg-ink-900 px-3 text-[14px] tabular-nums outline-none focus:border-gold-500";
 const baht = (n: number) => "฿" + Math.round(n).toLocaleString("en-US");
@@ -20,7 +21,7 @@ const STATUS: Record<string, [string, string]> = {
   requested: ["รอน้องตอบ", "#9a6b00"], accepted: ["ยืนยันแล้ว", "#2f5f9a"], checked_in: ["อยู่ในรอบ", "#2f7a46"], completed: ["จบแล้ว", "#6b6157"],
   cancel_requested: ["ขอยกเลิก", "#a3283c"], disputed: ["มีข้อพิพาท", "#a3283c"], refunded: ["คืนเงิน", "#6b6157"],
 };
-const TABS = [["queue", "คิวรอบ"], ["money", "ราคา · ส่วนแบ่ง"], ["venues", "สาขา"], ["report", "รายงาน 30 วัน"]] as const;
+const TABS = [["queue", "คิวงาน"], ["staff", "น้องประจำ · กะ · การันตี"], ["money", "ตั้งค่า · ส่วนแบ่ง"], ["venues", "สาขา"], ["report", "รายงาน 30 วัน"]] as const;
 type Tab = (typeof TABS)[number][0];
 
 export function CafeAdmin({ initial, partners, queue, report }: { initial: CafeSettings; partners: { id: string; name: string }[]; queue: QueueRow[]; report: CafeReport | null }) {
@@ -54,7 +55,7 @@ export function CafeAdmin({ initial, partners, queue, report }: { initial: CafeS
 
       <Card className="mb-4">
         <button type="button" role="switch" aria-checked={s.enabled} data-cafe-switch onClick={() => up((x) => { x.enabled = !x.enabled; })} className="w-full flex justify-between items-center gap-4 text-left">
-          <span><b className="font-semibold">{s.enabled ? "เปิดให้ลูกค้าจองคาเฟ่แล้ว" : "ยังไม่เปิดให้ลูกค้าเห็น"}</b><span className="block text-xs text-ink-300">ปิด = หน้าจองไม่มีตัวเลือก Matcha Café (ทีมงานตั้งค่าสาขาไว้ก่อนได้) · ต้องมีสาขาที่เปิดอย่างน้อย 1 สาขา</span></span>
+          <span><b className="font-semibold">{s.enabled ? "เปิดระบบ Matcha Café แล้ว" : "ยังไม่เปิดระบบ Matcha Café"}</b><span className="block text-xs text-ink-300">เปิด = ลูกค้าสแกน QR พาน้องประจำออกนอกร้านผ่าน MB ได้ · ในร้านร้านเก็บเงินเองผ่าน POS · ต้องมีสาขาที่เปิดอย่างน้อย 1 สาขา</span></span>
           <span className="w-11 h-[26px] rounded-full relative shrink-0" style={{ background: s.enabled ? "#2f7a46" : "rgba(60,40,20,0.18)" }}><span className="absolute top-[3px] w-5 h-5 rounded-full bg-white transition-all" style={{ left: s.enabled ? 21 : 3 }} /></span>
         </button>
       </Card>
@@ -76,7 +77,7 @@ export function CafeAdmin({ initial, partners, queue, report }: { initial: CafeS
                     const [st, col] = STATUS[q.status] ?? [q.status, "#6b6157"];
                     return (
                       <tr key={q.id} className="border-t border-[var(--al-line)] align-top" data-queue-row>
-                        <td className="py-2 pr-3">{SHIFT_ICON[q.shift]} {thTime(q.starts_at)}<span className="block text-xs text-ink-300">{q.code} · {q.hours} ชม.</span></td>
+                        <td className="py-2 pr-3">{q.mode === "out" ? "🚶" : SHIFT_ICON[q.shift]} {thTime(q.starts_at)}<span className="block text-xs text-ink-300">{q.code} · {q.hours} ชม.{q.mode === "out" ? " · พาออกนอกร้าน" : ""}</span></td>
                         <td className="py-2 pr-3">{venueName(q.venue)}</td>
                         <td className="py-2 pr-3">{q.pt}<span className="block text-xs text-ink-300">{q.customer}</span></td>
                         <td className="py-2 pr-3"><span className="font-semibold" style={{ color: col }}>{st}</span></td>
@@ -93,6 +94,15 @@ export function CafeAdmin({ initial, partners, queue, report }: { initial: CafeS
               </table>
             </div>
           )}
+        </Card>
+      )}
+
+      {tab === "staff" && (
+        <Card>
+          <h2 className="font-semibold mb-1">น้องประจำ · ตารางกะ · ลงเวลา · การันตี</h2>
+          <p className="text-xs text-ink-300 mb-3">น้องสมัครผ่านลิงก์ของสาขา (หรือผูกรหัสที่มีอยู่) · ร้านจัดกะ · น้องเข้า/ออกกะด้วย GPS ที่ร้าน · ระบบสรุปการันตีให้ร้านจ่ายเอง · ตั้งค่ากะ/การันตีที่แท็บ “ตั้งค่า · ส่วนแบ่ง”</p>
+          {s.venues.length ? <CafeStaffPanel api="/api/admin/cafe/staff" venues={s.venues.map((v) => ({ id: v.id, name: v.name }))} canAssign />
+            : <p className="m-0 text-[14px] text-ink-300">เพิ่มสาขาก่อนที่แท็บ “สาขา” แล้วกดบันทึก</p>}
         </Card>
       )}
 
@@ -149,11 +159,48 @@ function MoneyTab({ s, up, num }: { s: CafeSettings; up: (f: (x: CafeSettings) =
   const pt = cafePtPct(s, 1);
   // ตัวอย่างต่อเคส (เหมือนตารางในโมเดล): อยู่ในร้านครบ / ใน 2 นอก 1 / ใน 1 นอก 2 / นอกร้านตลอด
   const cases = [0, 1, 2, s.roundHours].filter((v, i, a) => a.indexOf(v) === i && v <= s.roundHours);
+  const g = s.guarantee;
   return (
     <div className="flex flex-col xl:flex-row gap-4 items-start">
       <div className="flex-1 min-w-0 flex flex-col gap-4 w-full">
         <Card>
-          <h2 className="font-semibold mb-3">ราคา (บาท)</h2>
+          <h2 className="font-semibold mb-1">กะน้องประจำ · การันตี (ร้านจ่ายเอง)</h2>
+          <p className="text-xs text-ink-300 mb-3">ระบบคิดชั่วโมงจากเวลาเข้า-ออกกะ แล้วสรุปยอดให้ร้าน · ไม่ผ่านกระเป๋าเงิน MB</p>
+          <div className="grid sm:grid-cols-4 gap-3">
+            <label className="flex flex-col gap-1"><span className="text-xs text-ink-300">การันตี (บาท/วัน)</span><input className={inp} inputMode="numeric" data-g-pay value={g.pay} onChange={(e) => up((x) => { x.guarantee.pay = num(e.target.value); })} /></label>
+            <label className="flex flex-col gap-1"><span className="text-xs text-ink-300">ต้องทำครบ (ชม.)</span><input className={inp} inputMode="decimal" value={g.hours} onChange={(e) => up((x) => { x.guarantee.hours = +e.target.value || 0; })} /></label>
+            <label className="flex flex-col gap-1"><span className="text-xs text-ink-300">เกินเวลา (บาท/ชม.)</span><input className={inp} inputMode="numeric" value={g.otHourly} onChange={(e) => up((x) => { x.guarantee.otHourly = num(e.target.value); })} /></label>
+            <label className="flex flex-col gap-1"><span className="text-xs text-ink-300">ขั้นต่ำ (คน/กะ)</span><input className={inp} inputMode="numeric" value={g.minStaff} onChange={(e) => up((x) => { x.guarantee.minStaff = num(e.target.value); })} /></label>
+          </div>
+          <label className="flex items-center gap-2 mt-3 text-[13.5px]"><input type="checkbox" checked={g.excludeOutside} onChange={(e) => up((x) => { x.guarantee.excludeOutside = e.target.checked; })} /> ไม่นับชั่วโมงที่พาลูกค้าออกนอกร้าน (น้องได้รายได้จาก MB แล้ว)</label>
+          <div className="mt-4 flex flex-col gap-2">
+            <span className="text-xs text-ink-300">กะ (เวลาไทย)</span>
+            {s.shifts.map((sh, i) => (
+              <div key={i} className="grid gap-2 items-center" style={{ gridTemplateColumns: "1.4fr 1fr 1fr 60px" }}>
+                <input aria-label="ชื่อกะ" className={inp} value={sh.name} onChange={(e) => up((x) => { x.shifts[i].name = e.target.value; })} />
+                <input aria-label="เริ่ม" type="time" className={inp} value={sh.from} onChange={(e) => up((x) => { x.shifts[i].from = e.target.value; })} />
+                <input aria-label="จบ" type="time" className={inp} value={sh.to} onChange={(e) => up((x) => { x.shifts[i].to = e.target.value; })} />
+                <button type="button" disabled={s.shifts.length <= 1} onClick={() => up((x) => { x.shifts.splice(i, 1); })} className="h-10 text-[13px] text-ink-300 disabled:opacity-40">ลบ</button>
+              </div>
+            ))}
+            <button type="button" disabled={s.shifts.length >= 6} onClick={() => up((x) => { let n = x.shifts.length + 1; while (x.shifts.some((y) => y.id === `s${n}`)) n++; x.shifts.push({ id: `s${n}`, name: `กะ ${n}`, from: "18:00", to: "22:00" }); })} className="self-start h-10 px-4 rounded-xl border border-ink-600 text-[13px]">+ เพิ่มกะ</button>
+          </div>
+          {s.shifts.some((sh) => { const [a, b] = [sh.from, sh.to].map((t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))); return ((b - a + 1440) % 1440) / 60 < g.hours; }) && (
+            <p className="text-xs mt-2 mb-0" style={{ color: "#a3283c" }}>มีกะที่สั้นกว่า {g.hours} ชม. — น้องจะทำไม่ครบเงื่อนไขการันตีถ้าทำแค่กะเดียว (เช่น กะเช้า 10:00–14:00 = 4 ชม.) ยืนยันกับร้านอีกครั้ง</p>
+          )}
+        </Card>
+        <Card>
+          <h2 className="font-semibold mb-1">พาออกนอกร้าน (จองผ่าน MB)</h2>
+          <p className="text-[13.5px] m-0">ราคาเหมือนจองน้องปกติ (3/5 ชม. ตามระดับน้อง) · แบ่ง น้อง {s.ptPct}% / ร้าน {s.cafePct.out}% / บริษัท {100 - s.ptPct - s.cafePct.out}% — ปรับที่ “ส่วนแบ่ง” ด้านล่าง</p>
+        </Card>
+        <Card>
+          <button type="button" role="switch" aria-checked={s.roundBooking} onClick={() => up((x) => { x.roundBooking = !x.roundBooking; })} className="w-full flex justify-between items-center gap-4 text-left">
+            <span><b className="font-semibold">จองรอบในร้านผ่านแอป (ไม่ใช้ตอนนี้)</b><span className="block text-xs text-ink-300">ปิด = ในร้านร้านเก็บเงินเองผ่าน POS · เปิด = ลูกค้าจองรอบกลางวัน/กลางคืนในแอปและแบ่งเงินตามตารางด้านล่าง</span></span>
+            <span className="w-11 h-[26px] rounded-full relative shrink-0" style={{ background: s.roundBooking ? "#2f7a46" : "rgba(60,40,20,0.18)" }}><span className="absolute top-[3px] w-5 h-5 rounded-full bg-white transition-all" style={{ left: s.roundBooking ? 21 : 3 }} /></span>
+          </button>
+        </Card>
+        <Card>
+          <h2 className="font-semibold mb-3">ราคารอบในร้าน (ใช้เมื่อเปิดจองรอบผ่านแอป · บาท)</h2>
           <div className="overflow-x-auto">
             <div className="grid gap-2 items-center text-[14px] min-w-[520px]" style={{ gridTemplateColumns: "1.6fr 1fr 1fr" }}>
               <span /><span className="text-xs text-ink-300">☀️ กลางวัน {hh(s.hours.day.from)}–{hh(s.hours.day.to)}</span><span className="text-xs text-ink-300">🌙 กลางคืน {hh(s.hours.night.from)}–{hh(s.hours.night.to)}</span>

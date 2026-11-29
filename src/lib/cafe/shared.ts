@@ -12,9 +12,16 @@ export type CafeVenue = {
   owner: "own" | "partner"; partner_id: string | null; partner_name: string | null;
   seats: number; active: boolean; lat: number | null; lng: number | null;
 };
+export type CafeShift = { id: string; name: string; from: string; to: string };
+/** การันตีรายได้น้องประจำร้าน (ร้านจ่ายเอง · ระบบคิดให้จากเวลาเข้า-ออกกะ) */
+export type Guarantee = { hours: number; pay: number; otHourly: number; minStaff: number; excludeOutside: boolean };
 export interface CafeSettings {
-  /** สวิตช์หลัก — ปิด = ลูกค้าไม่เห็นตัวเลือกคาเฟ่ (ทีมงานยังตั้งค่า/ทดสอบได้) */
+  /** สวิตช์หลัก — ปิด = ลูกค้าพาน้องคาเฟ่ออกนอกร้านผ่าน MB ไม่ได้ (ทีมงานตั้งค่า/ทดสอบได้) */
   enabled: boolean;
+  /** จองรอบในร้านผ่านแอป — ปิด (ค่าเริ่มต้น) = ในร้านร้านเก็บเงินเองผ่าน POS · แอปใช้เฉพาะพาออกนอกร้าน */
+  roundBooking: boolean;
+  shifts: CafeShift[];
+  guarantee: Guarantee;
   /** ชั่วโมงเปิด (เวลาไทย) · กลางคืน to เกิน 24 = ข้ามคืน เช่น 29 = ตี 5 */
   hours: { day: { from: number; to: number }; night: { from: number; to: number } };
   roundHours: number;
@@ -34,6 +41,9 @@ export interface CafeSettings {
 
 export const DEFAULT_CAFE: CafeSettings = {
   enabled: false,
+  roundBooking: false,
+  shifts: [{ id: "morning", name: "กะเช้า", from: "10:00", to: "14:00" }],
+  guarantee: { hours: 5, pay: 1500, otHourly: 700, minStaff: 5, excludeOutside: true },
   hours: { day: { from: 9, to: 18 }, night: { from: 18, to: 29 } },
   roundHours: 3,
   price3h: { day: 3500, night: 5000 },
@@ -104,4 +114,16 @@ export type CafePlace = {
   shift: Shift; in_satang: number; out_satang: number; out_hours: number; out_active: boolean;
   /** null = ใช้ขั้นตามตั้งค่าตอนจบงาน */
   pt_pct: number | null; cafe_pct: { in: number; out: number };
+  /** out = ลูกค้าพาน้องคาเฟ่ออกนอกร้าน (จองผ่าน MB · ราคาตามระดับน้อง · ไม่นับที่นั่งในร้าน) */
+  mode?: "round" | "out";
 };
+
+/** ค่าแรงต่อวันตามการันตี: ทำครบชั่วโมง = เต็ม · ไม่ครบ = ตามสัดส่วน · เกิน = OT ต่อชั่วโมงเต็ม */
+export function dayPay(g: Guarantee, workedMin: number) {
+  const full = g.hours * 60;
+  const base = workedMin >= full ? g.pay : Math.round(g.pay * workedMin / full);
+  const otH = Math.max(0, Math.floor((workedMin - full) / 60));
+  return { base, otH, ot: otH * g.otHourly, total: base + otH * g.otHourly, short: workedMin < full };
+}
+/** "10:00" → นาทีของวัน */
+export const hm2min = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));

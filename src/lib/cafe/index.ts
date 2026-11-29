@@ -42,19 +42,19 @@ export async function listCafeBookings(opts: { venue?: string; since?: Date; unt
 export async function seatsTaken(venue: string, startsAt: string): Promise<number> {
   const at = Date.parse(startsAt);
   const rows = await listCafeBookings({ venue, since: new Date(at - 60_000), until: new Date(at + 60_000) });
-  return rows.filter((b) => (ACTIVE as readonly string[]).includes(b.status)).length;
+  return rows.filter((b) => (ACTIVE as readonly string[]).includes(b.status) && cafeOf(b)?.mode !== "out").length;
 }
 
 /** สาขาที่ลูกค้าจองได้ตอนนี้ (สวิตช์หลักเปิด + สาขาเปิด) */
 export async function bookableVenues(s?: CafeSettings): Promise<CafeVenue[]> {
   const c = s ?? (await getCafe());
-  return c.enabled ? c.venues.filter((v) => v.active) : [];
+  return c.enabled && c.roundBooking ? c.venues.filter((v) => v.active) : [];
 }
 
 /** ที่นั่งคงเหลือของทุกรอบใน N วันข้างหน้า (ใช้หน้าเลือกเวลา) — key = ISO เวลาเริ่ม */
 export async function seatMap(venue: CafeVenue, days = 14): Promise<Record<string, number>> {
   const since = new Date(Date.now() - 3 * 3600_000), until = new Date(Date.now() + (days + 1) * 86400_000);
-  const rows = (await listCafeBookings({ venue: venue.id, since, until })).filter((b) => (ACTIVE as readonly string[]).includes(b.status));
+  const rows = (await listCafeBookings({ venue: venue.id, since, until })).filter((b) => (ACTIVE as readonly string[]).includes(b.status) && cafeOf(b)?.mode !== "out");
   const out: Record<string, number> = {};
   for (const b of rows) { const k = new Date(b.starts_at).toISOString(); out[k] = (out[k] ?? 0) + 1; }
   return Object.fromEntries(Object.entries(out).map(([k, n]) => [k, Math.max(0, venue.seats - n)]));
@@ -84,7 +84,7 @@ export async function prepareCafeBooking(venueId: string, startsAt: string, hour
 /** ราคาต่อชั่วโมงสำหรับต่อเวลาตอนนี้ (ชั่วโมงถัดไปเริ่มที่ next) — null = ร้านปิดช่วงนั้น */
 export async function cafeExtendRate(b: Booking, next: number): Promise<{ satang: number; shift: Shift; out: boolean } | null> {
   const c = cafeOf(b);
-  if (!c) return null;
+  if (!c || c.mode === "out") return null;
   const s = await getCafe();
   const sh = shiftAt(s, next + 30 * 60_000);
   if (!sh || !shiftAt(s, next + 59 * 60_000)) return null;

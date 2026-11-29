@@ -27,6 +27,9 @@ export async function PUT(req: Request) {
   const ps = (v?: Partial<PerShift>): PerShift => ({ day: n(v?.day), night: n(v?.night) });
   const next: Omit<CafeSettings, "history"> = {
     enabled: !!b.enabled,
+    roundBooking: !!b.roundBooking,
+    shifts: (b.shifts ?? []).slice(0, 6).map((x) => ({ id: String(x.id ?? "").trim().toLowerCase().slice(0, 20), name: String(x.name ?? "").trim().slice(0, 40), from: String(x.from ?? "").slice(0, 5), to: String(x.to ?? "").slice(0, 5) })),
+    guarantee: { hours: n(b.guarantee?.hours), pay: n(b.guarantee?.pay), otHourly: n(b.guarantee?.otHourly), minStaff: n(b.guarantee?.minStaff), excludeOutside: b.guarantee?.excludeOutside !== false },
     hours: { day: { from: n(b.hours?.day?.from), to: n(b.hours?.day?.to) }, night: { from: n(b.hours?.night?.from), to: n(b.hours?.night?.to) } },
     roundHours: n(b.roundHours),
     price3h: ps(b.price3h), extendIn: ps(b.extendIn), outFee: ps(b.outFee), extendOut: ps(b.extendOut),

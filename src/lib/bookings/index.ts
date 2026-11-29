@@ -189,7 +189,8 @@ async function releaseHold(b: Booking, to: "declined" | "expired" | "cancelled",
 export type CreateInput = { pid: string; hours: 3 | 5; starts_at: string; place: Place; note: string };
 /** quick = จองจากเรียกด่วน: เงินกันไว้แล้วใน held (hold) → ย้ายเป็นเงินกันของนัดนี้ ส่วนต่างคืน available ในรายการเดียว
  *  onInsert = บันทึกเลขการจองลงคำขอเรียกด่วนก่อนย้ายเงิน (กู้คืนได้ถ้าระบบล่มกลางทาง) */
-export type CreateOpts = { quick?: { hold: number; onInsert: (b: Booking) => Promise<void> }; /** ราคาค่าบริการ (บาท) ที่คิดมาแล้ว เช่น รอบคาเฟ่ — ไม่ใช้ราคาตามระดับเพื่อน */ price?: number };
+export type CreateOpts = { quick?: { hold: number; onInsert: (b: Booking) => Promise<void> }; /** ราคาค่าบริการ (บาท) ที่คิดมาแล้ว เช่น รอบคาเฟ่ — ไม่ใช้ราคาตามระดับเพื่อน */ price?: number;
+  /** เริ่มนัดทันที (ลูกค้าพาน้องคาเฟ่ออกนอกร้าน · อยู่ด้วยกันที่ร้านแล้ว) — ไม่ต้องจองล่วงหน้า 1 ชม. ไม่เทียบตารางรับงาน */ instant?: boolean };
 
 // วันในสัปดาห์ตามเวลาไทย (ตรงกับคีย์ใน work.days ของ Part-Time)
 const TH_DAY = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
@@ -224,10 +225,10 @@ export async function createBooking(cust: { sub: string; email: string; name?: s
   if (!a || !isLive(a)) throw new BookingError("เพื่อนคนนี้ยังไม่เปิดรับงาน", "unavailable");
   // Part-Time บล็อกลูกค้าคนนี้ไว้ (blocks.ts) — ทั้งจองปกติและเรียกด่วน
   { const bl = await import("./blocks"); if (bl.isBlockedBy(a, cust.sub)) throw new BookingError(bl.BLOCKED_MSG, "blocked"); }
-  const start = Date.parse(input.starts_at);
-  if (!Number.isFinite(start) || start < Date.now() + 60 * 60_000 || start > Date.now() + 60 * 86400_000) throw new BookingError("เลือกเวลานัดล่วงหน้าอย่างน้อย 1 ชม. และไม่เกิน 60 วัน");
+  const start = opts.instant ? Date.now() : Date.parse(input.starts_at);
+  if (!opts.instant && (!Number.isFinite(start) || start < Date.now() + 60 * 60_000 || start > Date.now() + 60 * 86400_000)) throw new BookingError("เลือกเวลานัดล่วงหน้าอย่างน้อย 1 ชม. และไม่เกิน 60 วัน");
   // เรียกด่วน: Part-Time กดรับเอง = ยืนยันว่าว่างตอนนี้ ไม่ต้องเทียบตารางรับงาน
-  if (!opts.quick) { const why = outsideWork(a, start); if (why) throw new BookingError(why, "hours_off"); }
+  if (!opts.quick && !opts.instant) { const why = outsideWork(a, start); if (why) throw new BookingError(why, "hours_off"); }
   if (input.place.type !== "spa" && !inThailand(input.place)) {
     if (requirePin()) throw new BookingError("ปักหมุดจุดนัดบนแผนที่ก่อนส่งคำขอ", "pin");
     console.info("booking without map pin", input.place.type, a.mb_code); // ไม่มีหมุด = เพื่อนนำทาง/ETA ไม่ได้

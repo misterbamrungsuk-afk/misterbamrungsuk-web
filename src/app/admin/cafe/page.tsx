@@ -16,7 +16,7 @@ export default async function CafeAdminPage() {
     const c = cafeOf(b)!;
     const t = c.out_active && b.status === "checked_in" ? await lastTrack(b.id).catch(() => null) : null;
     return {
-      id: b.id, code: b.code, venue: c.id, starts_at: b.starts_at, hours: b.hours + (b.extra_hours ?? 0), status: b.status, shift: c.shift,
+      mode: c.mode === "out" ? "out" : "round", id: b.id, code: b.code, venue: c.id, starts_at: b.starts_at, hours: b.hours + (b.extra_hours ?? 0), status: b.status, shift: c.shift,
       pt: b.parttime_nick ?? b.parttime_mb, customer: b.customer_name ?? "ลูกค้า", total_satang: b.total_satang,
       out_hours: c.out_hours, out_active: c.out_active, track: t ? { lat: t.lat, lng: t.lng, at: t.at } : null,
     };

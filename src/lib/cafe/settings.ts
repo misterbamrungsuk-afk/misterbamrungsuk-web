@@ -15,6 +15,7 @@ const merge = (x: Partial<CafeSettings>): CafeSettings => ({
   price3h: { ...DEFAULT_CAFE.price3h, ...x.price3h }, extendIn: { ...DEFAULT_CAFE.extendIn, ...x.extendIn },
   outFee: { ...DEFAULT_CAFE.outFee, ...x.outFee }, extendOut: { ...DEFAULT_CAFE.extendOut, ...x.extendOut },
   cafePct: { ...DEFAULT_CAFE.cafePct, ...x.cafePct }, venues: x.venues ?? [], history: x.history ?? [],
+  shifts: x.shifts?.length ? x.shifts : DEFAULT_CAFE.shifts, guarantee: { ...DEFAULT_CAFE.guarantee, ...x.guarantee }, roundBooking: x.roundBooking ?? DEFAULT_CAFE.roundBooking,
 });
 
 export async function getCafe(): Promise<CafeSettings> {
@@ -51,6 +52,15 @@ export function validateCafe(s: Omit<CafeSettings, "history">): string | null {
   const maxPt = Math.max(s.ptPct, ...s.ptTiers.map((t) => t.pct));
   if (!(s.cafePct.in >= 0 && s.cafePct.in <= 100) || !(s.cafePct.out >= 0 && s.cafePct.out <= 100)) return "ส่วนแบ่งร้าน 0–100%";
   if (maxPt + s.cafePct.in > 100 || maxPt + s.cafePct.out > 100) return "ส่วนแบ่งน้อง + ร้าน ต้องไม่เกิน 100% (บริษัทได้ส่วนที่เหลือ)";
+  const sids = new Set<string>();
+  if (!s.shifts.length || s.shifts.length > 6) return "ต้องมีกะ 1–6 กะ";
+  for (const sh of s.shifts) {
+    if (!/^[a-z0-9-]{2,20}$/.test(sh.id) || sids.has(sh.id)) return "รหัสกะซ้ำหรือไม่ถูกต้อง";
+    sids.add(sh.id);
+    if (!sh.name.trim() || !/^([01]\d|2[0-3]):[0-5]\d$/.test(sh.from) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(sh.to)) return `กะ ${sh.name || sh.id}: เวลาไม่ถูกต้อง (HH:MM)`;
+  }
+  const gg = s.guarantee;
+  if (!(gg.hours > 0 && gg.hours <= 16) || !int(gg.pay, 0, 100_000) || !int(gg.otHourly, 0, 100_000) || !int(gg.minStaff, 0, 200)) return "ค่าการันตีไม่ถูกต้อง";
   const ids = new Set<string>();
   for (const v of s.venues) {
     if (!/^[a-z0-9-]{3,40}$/.test(v.id) || ids.has(v.id)) return "รหัสสาขาซ้ำหรือไม่ถูกต้อง";

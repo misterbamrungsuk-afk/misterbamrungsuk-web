@@ -50,7 +50,7 @@ const cafeBook = (C, starts_at, cafe_id = 'e2e-cafe') => post('/api/bookings', C
   const orig = (await J(await fetch(B + '/api/admin/cafe', { headers: ADM }))).data;
   ok('admin reads cafe settings', !!orig && orig.price3h?.day === 3500 && orig.cafePct?.in === 30, JSON.stringify(orig?.price3h));
   // ชั่วโมงทดสอบ: กลางวัน 00–15 · กลางคืน 15–24 (ครอบคลุมทุกเวลาที่รันเทสต์) · รอบ 0,3,6,9,12 / 15,18,21
-  const base = { ...orig, hours: { day: { from: 0, to: 15 }, night: { from: 15, to: 24 } }, venues: [{ id: 'e2e-cafe', name: 'Matcha Café E2E', area: 'ทองหล่อ', address: 'สุขุมวิท 55', owner: 'own', seats: 1, active: true, lat: 13.7305, lng: 100.5800 }] };
+  const base = { ...orig, roundBooking: true, hours: { day: { from: 0, to: 15 }, night: { from: 15, to: 24 } }, venues: [{ id: 'e2e-cafe', name: 'Matcha Café E2E', area: 'ทองหล่อ', address: 'สุขุมวิท 55', owner: 'own', seats: 1, active: true, lat: 13.7305, lng: 100.5800 }] };
   let j = await put('/api/admin/cafe', ADM, { ...base, ptPct: 80 });
   ok('invalid split refused (pt 80 + cafe 30)', !j.ok && /100%/.test(j.error || ''), j.error);
   j = await put('/api/admin/cafe', ADM, { ...base, enabled: false });

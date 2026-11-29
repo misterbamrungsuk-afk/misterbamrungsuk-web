@@ -104,7 +104,7 @@ export async function changeInfo(b: Booking) {
     : left < rules.rescheduleMinHours * 3600_000 ? `เปลี่ยนเวลาได้ก่อนเวลานัดอย่างน้อย ${rules.rescheduleMinHours} ชม.`
     : pending ? "มีคำขอที่รอเพื่อนตอบอยู่" : "";
   // งานคาเฟ่: ค่าต่อเวลาตามช่วงของชั่วโมงที่ต่อ (ในร้าน/นอกร้าน · กลางวัน/กลางคืน) · ร้านปิดช่วงนั้น = ต่อไม่ได้
-  const cafe = b.place?.cafe ?? null;
+  const cafe = b.place?.cafe && b.place.cafe.mode !== "out" ? b.place.cafe : null; // พาออกนอกร้าน (mode out) = ต่อเวลาราคาปกติ
   const endMs = Date.parse(b.starts_at) + (b.hours + ext.hours) * 3600_000;
   const cafeRate = cafe ? await import("@/lib/cafe").then((m) => m.cafeExtendRate(b, endMs)).catch(() => null) : null;
   const extend = b.status !== "checked_in" ? null
