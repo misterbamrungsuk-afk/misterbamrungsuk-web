@@ -11,12 +11,12 @@ const IMG = fs.readFileSync(IMGS[0]);
 const PW = 'Ui-' + Math.random().toString(36).slice(2, 10) + '9x';
 const bkk = (n = 0) => new Date(Date.now() + 7 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
 const cookieOf = (c) => `${c.name}=${c.value}`;
-// Part-Time ที่เปิดรับงานอยู่ (หน้าแรก) — โหมดสาธิตใช้ร่วมกับชุดอื่น จึงหาเองทุกรอบ แทนการผูก MBM-2610001
+// Part-Time ที่เปิดรับงานอยู่ (หน้าแรก) — โหมดสาธิตใช้ร่วมกับชุดอื่น จึงหาเองทุกรอบ แทนการผูก MBM-YYMM001 (เดือนที่รัน)
 const pubId = (mb) => 'r' + require('crypto').createHash('sha256').update('mb-public:' + mb).digest('hex').slice(0, 10);
 async function livePt() {
   const ids = [...new Set(((await api('/')).text.match(/\/p\/(r[0-9a-f]{10})/g) || []).map((x) => x.slice(3)))];
   for (let n = 1; n < 400; n++) { const mb = 'MBM-26' + String(10000 + n).padStart(5, '0'); if (ids.includes(pubId(mb))) return { pid: pubId(mb), mb }; }
-  return { pid: ids[0], mb: 'MBM-2610001' };
+  return { pid: ids[0], mb: require('../_ym').MB1 };
 }
 const { ptToken } = require('./_lib');
 // รอ React hydrate ก่อนกด/กรอก (เครื่องสาธิตใช้ร่วมกันหลายคน คอมไพล์ช้า — กดก่อน hydrate = ฟอร์มส่งแบบ HTML เปล่า)

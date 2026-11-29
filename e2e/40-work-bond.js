@@ -114,8 +114,8 @@ const strip = (h) => h.replace(/<!-- -->/g, '');
   // ── หน้า + สายปกติไม่ถูกหัก + ledger ──
   let h = strip(await (await fetch(B + `/join/profile/${mb}/earnings?t=${encodeURIComponent(T)}`)).text());
   ok('earnings page: fee progress ฿1,000 / ฿10,000', h.includes('data-fee-card') && h.includes('฿1,000') && h.includes('฿10,000') && !h.includes('data-bond-card'));
-  const T0 = tok('MBM-2610001');
-  h = await (await fetch(B + `/join/profile/MBM-2610001/earnings?t=${encodeURIComponent(T0)}`)).text();
+  const T0 = tok(require('./_ym').MB1);
+  h = await (await fetch(B + `/join/profile/${require('./_ym').MB1}/earnings?t=${encodeURIComponent(T0)}`)).text();
   ok('free signup (men) also shows fee card', h.includes('data-fee-card'));
   h = await (await fetch(B + '/join/terms')).text();
   ok('terms: fee ฿500/job up to ฿10,000', h.includes('10,000 บาท') && h.includes('งานละ 500 บาท'));

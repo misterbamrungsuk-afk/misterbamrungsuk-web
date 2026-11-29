@@ -79,8 +79,8 @@ const publicId = (mb) => 'r' + crypto.createHash('sha256').update(`mb-public:${m
   ok('home: Secret card with glow frame', cardAt > 0 && /data-secret="1"/.test(h.slice(Math.max(0, cardAt - 400), cardAt + 400)), String(cardAt));
   ok('home: certified A-track PT listed with นวดผ่อนคลาย', /นวดผ่อนคลาย/.test(h.slice(cardAt, cardAt + 3000)), h.slice(cardAt, cardAt + 3000).match(/[ก-๙ &·]+ · [ก-๙ &·]+/)?.[0]);
   ok('home: SECRET badge + price 12,000', h.includes('>SECRET<') && h.includes('12,000'));
-  // Secret ขึ้นก่อนคนจริงที่ไม่ใช่ Secret (เช่น MBM-2610001 จาก 01–06)
-  const other = h.indexOf(`/p/${publicId('MBM-2610001')}`);
+  // Secret ขึ้นก่อนคนจริงที่ไม่ใช่ Secret (เช่น MBM-YYMM001 (เดือนที่รัน) จาก 01–06)
+  const other = h.indexOf(`/p/${publicId(require('./_ym').MB1)}`);
   ok('home: Secret before other real PTs', other < 0 || cardAt < other, `${cardAt} vs ${other}`);
   h = await (await fetch(B + `/p/${pid}`)).text();
   ok('profile: Secret shows real photos (boss 10 Nov 2569)', h.includes(`pt-photo?id=${pid}`));

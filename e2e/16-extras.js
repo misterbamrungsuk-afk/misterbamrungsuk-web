@@ -2,7 +2,7 @@
 const WEB = require('path').join(__dirname, '..');
 const fs = require('fs'), crypto = require('crypto');
 const { adm } = require('./_tok');
-const B = 'http://localhost:3210', mb = 'MBM-2610001';
+const B = 'http://localhost:3210', mb = require('./_ym').MB1;
 const ENV = fs.readFileSync(WEB + '/.env.local', 'utf8');
 const KEY = (/^ADMIN_SESSION_SECRET=(.*)$/m.exec(ENV)?.[1] || '').trim().replace(/^["']|["']$/g, '') || 'hamoo-demo-secret';
 let fails = 0;
@@ -26,7 +26,7 @@ const me = (body) => fetch(B + '/api/me', { method: 'POST', headers: C, body: JS
   ok('booking', j.ok, j.error); const bid = j.id;
   await fetch(B + `/api/pt/bookings/${bid}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mb, t: T, accept: true }) });
   // ขอใบกำกับภาษีได้เฉพาะนัดที่จบแล้ว → เลื่อนเวลานัดย้อนหลัง (โหมดสาธิต) · เช็กอิน · ลูกค้าจบนัด
-  await fetch(B + '/api/admin/bookings', { method: 'POST', headers: ADM, body: JSON.stringify({ action: 'demo_shift', id: bid, minutes: 25 * 1440 + 240 }) });
+  await fetch(B + '/api/admin/bookings', { method: 'POST', headers: ADM, body: JSON.stringify({ action: 'demo_shift', id: bid, minutes: Math.round((+d - Date.now()) / 60000) + 60 }) }); // เริ่มไปแล้ว 1 ชม. ไม่ว่ารันกี่โมง (เดิม +240 นาที = 11:00 วันนี้ → รันก่อน 11 โมงพัง)
   await fetch(B + `/api/pt/bookings/${bid}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mb, t: T, action: 'checkin' }) });
   ok('complete for invoice', (await J(await fetch(B + `/api/bookings/${bid}/complete`, { method: 'POST', headers: C, body: JSON.stringify({ rating: 5 }) }))).ok);
   // C-Receipt
